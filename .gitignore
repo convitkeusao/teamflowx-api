@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+*.log
+.pnpm-store/
+.codex/
+.git-backups/
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
