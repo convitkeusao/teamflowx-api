@@ -1,0 +1,63 @@
+import { Injectable } from '@nestjs/common';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { taskSelect, toTaskResponse } from '../cards/task-record.js';
+import type { ListMyTasksDto } from '../cards/dto/list-my-tasks.dto.js';
+
+@Injectable()
+export class TaskDashboardService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async countDueSoon(userId: string) {
+    const now = new Date();
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const count = await this.prisma.task.count({
+      where: {
+        assigneeId: userId,
+        archivedAt: null,
+        isCompleted: false,
+        dueDate: { gte: now, lte: tomorrow },
+        column: { board: { group: { memberships: { some: { userId } } } } },
+      },
+    });
+    return { count };
+  }
+
+  async findAssignedToUser(userId: string, { page, limit }: ListMyTasksDto) {
+    const where: Prisma.TaskWhereInput = {
+      assigneeId: userId,
+      archivedAt: null,
+      column: { board: { group: { memberships: { some: { userId } } } } },
+    };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.task.findMany({
+        where,
+        orderBy: [
+          { isCompleted: 'asc' },
+          { dueDate: { sort: 'asc', nulls: 'last' } },
+          { id: 'asc' },
+        ],
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          ...taskSelect,
+          column: {
+            select: {
+              ...taskSelect.column.select,
+              board: { select: { name: true, group: { select: { id: true, name: true } } } },
+            },
+          },
+        },
+      }),
+      this.prisma.task.count({ where }),
+    ]);
+    return {
+      items: items.map(({ column: { board, ...column }, ...task }) => ({
+        ...toTaskResponse({ ...task, column }),
+        project: board.group,
+        boardName: board.name,
+      })),
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+}
