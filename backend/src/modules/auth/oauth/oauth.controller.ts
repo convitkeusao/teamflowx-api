@@ -1,0 +1,129 @@
+import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { Public } from '../decorators/public.decorator.js';
+import { RequireTrustedOrigin } from '../http/decorators/require-trusted-origin.decorator.js';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { CookieService } from '../http/cookie.service.js';
+import { OAuthService } from './oauth.service.js';
+import { OAuthLinkRequiredException } from './oauth-link-required.exception.js';
+import type { OAuthProvider } from './oauth.types.js';
+import { MfaPendingService } from '../mfa/mfa-pending.service.js';
+import {
+  JwtStrategy,
+  type AuthenticatedUser,
+} from '../strategies/jwt.strategy.js';
+
+@Controller('auth/oauth')
+export class OAuthController {
+  constructor(
+    private readonly oauthService: OAuthService,
+    private readonly cookieService: CookieService,
+    private readonly mfaPending: MfaPendingService,
+    private readonly jwtStrategy: JwtStrategy,
+  ) {}
+
+  @Public()
+  @Get(':provider')
+  start(@Param('provider') providerInput: string, @Res() res: Response) {
+    const provider = this.parseProvider(providerInput);
+    const state = this.cookieService.createOAuthState();
+    this.cookieService.setOAuthState(res, provider, state);
+    return res.redirect(this.oauthService.getAuthorizationUrl(provider, state));
+  }
+
+  @Post(':provider/link')
+  @RequireTrustedOrigin()
+  startLink(
+    @Param('provider') providerInput: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const provider = this.parseProvider(providerInput);
+    const state = this.cookieService.createOAuthState();
+    const authorizationUrl = this.oauthService.getAuthorizationUrl(provider, state);
+    this.cookieService.setOAuthState(res, provider, state, currentUser.sid);
+    return { authorizationUrl };
+  }
+
+  @Public()
+  @Get(':provider/callback')
+  async callback(
+    @Param('provider') providerInput: string,
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error') providerError: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const provider = this.parseProvider(providerInput);
+    const frontend = this.cookieService.getFrontendBaseUrl();
+    const failureUrl = new URL('/auth/callback', frontend);
+    failureUrl.searchParams.set('error', 'oauth');
+    failureUrl.searchParams.set('provider', provider);
+
+    if (providerError) {
+      this.cookieService.consumeOAuthState(req, res, provider, undefined);
+      return res.redirect(failureUrl.toString());
+    }
+    const oauthState = this.cookieService.consumeOAuthState(
+      req,
+      res,
+      provider,
+      state,
+    );
+    if (!oauthState || !code) {
+      return res.redirect(failureUrl.toString());
+    }
+
+    try {
+      if (oauthState.sessionId) {
+        const token = this.cookieService.getAccessToken(req);
+        if (!token) throw new UnauthorizedException();
+        const user = await this.jwtStrategy.validateAccessToken(token);
+        if (user.sid !== oauthState.sessionId)
+          throw new UnauthorizedException();
+        await this.oauthService.link(provider, code, user);
+        const linkedUrl = new URL('/auth/callback', frontend);
+        linkedUrl.searchParams.set('provider', provider);
+        linkedUrl.searchParams.set('linked', 'true');
+        return res.redirect(linkedUrl.toString());
+      }
+
+      const result = await this.oauthService.signIn(provider, code, req.get('user-agent'));
+      if (result.status === 'totp_required') {
+        this.mfaPending.setCookie(res, result.pendingToken);
+        const mfaUrl = new URL('/auth/mfa', frontend);
+        mfaUrl.searchParams.set('provider', provider);
+        return res.redirect(mfaUrl.toString());
+      }
+      this.cookieService.setSession(
+        res,
+        result.accessToken,
+        result.refreshToken,
+      );
+      const successUrl = new URL('/auth/callback', frontend);
+      successUrl.searchParams.set('provider', provider);
+      return res.redirect(successUrl.toString());
+    } catch (error) {
+      if (error instanceof OAuthLinkRequiredException) {
+        failureUrl.searchParams.set('error', 'oauth_link_required');
+      }
+      return res.redirect(failureUrl.toString());
+    }
+  }
+
+  private parseProvider(value: string): OAuthProvider {
+    if (value === 'github' || value === 'google') return value;
+    throw new BadRequestException('OAuth provider không được hỗ trợ.');
+  }
+}
