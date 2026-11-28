@@ -25,6 +25,9 @@ import { UpdateChecklistItemDto } from './dto/update-checklist-item.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { SetTaskCoverDto } from './dto/set-task-cover.dto.js';
 import { TasksService } from './tasks.service.js';
+import { CreateTaskCommentDto } from './dto/create-task-comment.dto.js';
+import { ListTaskCommentsDto } from './dto/list-task-comments.dto.js';
+import { UpdateTaskCommentDto } from './dto/update-task-comment.dto.js';
 @Controller('boards/:boardId/tasks')
 export class BoardTasksController {
   constructor(private readonly tasksService: TasksService) {}
@@ -81,6 +84,23 @@ export class TasksController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ) {
     return this.tasksService.findOne(currentUser.id, taskId);
+  }
+  @RequireProjectWrite()
+  @Post(':taskId/comments')
+  createComment(
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: CreateTaskCommentDto,
+  ) {
+    return this.tasksService.createComment(currentUser.id, taskId, dto);
+  }
+  @Get(':taskId/comments')
+  findComments(
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Query() pagination: ListTaskCommentsDto,
+  ) {
+    return this.tasksService.findComments(currentUser.id, taskId, pagination);
   }
   @RequireProjectWrite()
   @Post(':taskId/checklist')
@@ -196,5 +216,26 @@ export class ChecklistItemsController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ) {
     return this.tasksService.removeChecklistItem(currentUser.id, itemId);
+  }
+}
+@Controller('comments')
+export class TaskCommentsController {
+  constructor(private readonly tasksService: TasksService) {}
+  @RequireProjectWrite()
+  @Patch(':commentId')
+  update(
+    @Param('commentId', ParseUUIDPipe) commentId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: UpdateTaskCommentDto,
+  ) {
+    return this.tasksService.updateComment(currentUser.id, commentId, dto);
+  }
+  @RequireProjectWrite()
+  @Delete(':commentId')
+  remove(
+    @Param('commentId', ParseUUIDPipe) commentId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.tasksService.removeComment(currentUser.id, commentId);
   }
 }
