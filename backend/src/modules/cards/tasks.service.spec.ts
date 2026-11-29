@@ -830,6 +830,24 @@ test('moving the last card skips writes to unchanged source positions', async ()
   ]);
 });
 
+test('a newly created task keeps its checklist when moved and read again', async () => {
+  const { service } = createFixture();
+  const task = await service.create(userId, boardId, { title: 'New task', columnId });
+  const item = await service.createChecklistItem(userId, task.id, { content: 'Review changes' });
+
+  await service.move(userId, task.id, { destinationColumnId: otherColumnId, position: 0 });
+
+  const persistedTask = await service.findOne(userId, task.id);
+  const checklist = await service.findChecklistItems(userId, task.id);
+  assert.equal(persistedTask.columnId, otherColumnId);
+  assert.deepEqual(checklist, {
+    items: [item],
+    totalItems: 1,
+    completedItems: 0,
+    progress: 0,
+  });
+});
+
 test('move clamps an out-of-range position to the destination end', async () => {
   const moving = makeTask(taskId, 0);
   const destinationFirst = makeTask(
