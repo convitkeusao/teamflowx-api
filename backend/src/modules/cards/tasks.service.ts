@@ -13,13 +13,17 @@ import {
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { withActivityTransaction } from '../activity/activity-transaction.js';
+import { TaskChecklistsService } from '../checklists/task-checklists.service.js';
 import { TaskDashboardService } from '../dashboard/task-dashboard.service.js';
 import { taskSelect, toTaskResponse, type TaskWithLabels } from './task-record.js';
 import { getTaskContext } from './task-access.js';
 import { insertCardAtPosition } from './card-position.util.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { MoveTaskDto } from './dto/move-task.dto.js';
+import { CreateChecklistItemDto } from './dto/create-checklist-item.dto.js';
+import { ReorderChecklistItemsDto } from './dto/reorder-checklist-items.dto.js';
 import { SetTaskLabelsDto } from './dto/set-task-labels.dto.js';
+import { UpdateChecklistItemDto } from './dto/update-checklist-item.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { ListBoardTasksDto } from './dto/list-board-tasks.dto.js';
 import { ListMyTasksDto } from './dto/list-my-tasks.dto.js';
@@ -34,6 +38,7 @@ export class TasksService {
     private readonly prisma: PrismaService,
     private readonly boardsService: BoardsService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly checklists: TaskChecklistsService = new TaskChecklistsService(prisma, boardsService, realtime),
     @Optional() private readonly dashboard: TaskDashboardService = new TaskDashboardService(prisma),
   ) {}
 
@@ -294,6 +299,7 @@ export class TasksService {
     return {
       ...toTaskResponse(detail),
       cover: cover ?? null,
+      checklistProgress: await this.checklists.getChecklistProgress(taskId),
     };
   }
 
@@ -838,6 +844,38 @@ export class TasksService {
       userId,
     );
     return result;
+  }
+
+  createChecklistItem(
+    userId: string,
+    taskId: string,
+    dto: CreateChecklistItemDto,
+  ) {
+    return this.checklists.createChecklistItem(userId, taskId, dto);
+  }
+
+  findChecklistItems(userId: string, taskId: string) {
+    return this.checklists.findChecklistItems(userId, taskId);
+  }
+
+  updateChecklistItem(
+    userId: string,
+    itemId: string,
+    dto: UpdateChecklistItemDto,
+  ) {
+    return this.checklists.updateChecklistItem(userId, itemId, dto);
+  }
+
+  removeChecklistItem(userId: string, itemId: string) {
+    return this.checklists.removeChecklistItem(userId, itemId);
+  }
+
+  reorderChecklistItems(
+    userId: string,
+    taskId: string,
+    dto: ReorderChecklistItemsDto,
+  ) {
+    return this.checklists.reorderChecklistItems(userId, taskId, dto);
   }
 
   async setArchived(userId: string, taskId: string, archive: boolean) {

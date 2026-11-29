@@ -16,9 +16,12 @@ import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy.js';
 import { ListBoardTasksDto } from './dto/list-board-tasks.dto.js';
 import { ListMyTasksDto } from './dto/list-my-tasks.dto.js';
 import { ListArchivedTasksDto } from './dto/list-archived-tasks.dto.js';
+import { CreateChecklistItemDto } from './dto/create-checklist-item.dto.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { MoveTaskDto } from './dto/move-task.dto.js';
+import { ReorderChecklistItemsDto } from './dto/reorder-checklist-items.dto.js';
 import { SetTaskLabelsDto } from './dto/set-task-labels.dto.js';
+import { UpdateChecklistItemDto } from './dto/update-checklist-item.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { SetTaskCoverDto } from './dto/set-task-cover.dto.js';
 import { TasksService } from './tasks.service.js';
@@ -78,6 +81,31 @@ export class TasksController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ) {
     return this.tasksService.findOne(currentUser.id, taskId);
+  }
+  @RequireProjectWrite()
+  @Post(':taskId/checklist')
+  createChecklistItem(
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: CreateChecklistItemDto,
+  ) {
+    return this.tasksService.createChecklistItem(currentUser.id, taskId, dto);
+  }
+  @Get(':taskId/checklist')
+  findChecklistItems(
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.tasksService.findChecklistItems(currentUser.id, taskId);
+  }
+  @RequireProjectWrite()
+  @Patch(':taskId/checklist/reorder')
+  reorderChecklistItems(
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: ReorderChecklistItemsDto,
+  ) {
+    return this.tasksService.reorderChecklistItems(currentUser.id, taskId, dto);
   }
   @RequireProjectWrite()
   @Patch(':taskId/move')
@@ -147,5 +175,26 @@ export class TasksController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ) {
     return this.tasksService.remove(currentUser.id, taskId);
+  }
+}
+@Controller('checklist')
+export class ChecklistItemsController {
+  constructor(private readonly tasksService: TasksService) {}
+  @RequireProjectWrite()
+  @Patch(':itemId')
+  update(
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: UpdateChecklistItemDto,
+  ) {
+    return this.tasksService.updateChecklistItem(currentUser.id, itemId, dto);
+  }
+  @RequireProjectWrite()
+  @Delete(':itemId')
+  remove(
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.tasksService.removeChecklistItem(currentUser.id, itemId);
   }
 }
