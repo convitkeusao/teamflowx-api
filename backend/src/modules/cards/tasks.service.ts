@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { withActivityTransaction } from '../activity/activity-transaction.js';
+import { TaskCommentsService } from '../comments/task-comments.service.js';
 import { TaskChecklistsService } from '../checklists/task-checklists.service.js';
 import { TaskDashboardService } from '../dashboard/task-dashboard.service.js';
 import { taskSelect, toTaskResponse, type TaskWithLabels } from './task-record.js';
@@ -25,6 +26,9 @@ import { ReorderChecklistItemsDto } from './dto/reorder-checklist-items.dto.js';
 import { SetTaskLabelsDto } from './dto/set-task-labels.dto.js';
 import { UpdateChecklistItemDto } from './dto/update-checklist-item.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
+import { CreateTaskCommentDto } from './dto/create-task-comment.dto.js';
+import { ListTaskCommentsDto } from './dto/list-task-comments.dto.js';
+import { UpdateTaskCommentDto } from './dto/update-task-comment.dto.js';
 import { ListBoardTasksDto } from './dto/list-board-tasks.dto.js';
 import { ListMyTasksDto } from './dto/list-my-tasks.dto.js';
 import { ListArchivedTasksDto } from './dto/list-archived-tasks.dto.js';
@@ -38,6 +42,7 @@ export class TasksService {
     private readonly prisma: PrismaService,
     private readonly boardsService: BoardsService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly comments: TaskCommentsService = new TaskCommentsService(prisma, boardsService, realtime),
     @Optional() private readonly checklists: TaskChecklistsService = new TaskChecklistsService(prisma, boardsService, realtime),
     @Optional() private readonly dashboard: TaskDashboardService = new TaskDashboardService(prisma),
   ) {}
@@ -317,6 +322,34 @@ export class TasksService {
       record({ boardId, taskId, action: ActivityAction.TASK_UPDATED, metadata: { taskTitle: task.title, coverChanged: true } });
     });
     return { cover };
+  }
+
+  createComment(
+    userId: string,
+    taskId: string,
+    dto: CreateTaskCommentDto,
+  ) {
+    return this.comments.createComment(userId, taskId, dto);
+  }
+
+  findComments(
+    userId: string,
+    taskId: string,
+    pagination: ListTaskCommentsDto,
+  ) {
+    return this.comments.findComments(userId, taskId, pagination);
+  }
+
+  updateComment(
+    userId: string,
+    commentId: string,
+    dto: UpdateTaskCommentDto,
+  ) {
+    return this.comments.updateComment(userId, commentId, dto);
+  }
+
+  removeComment(userId: string, commentId: string) {
+    return this.comments.removeComment(userId, commentId);
   }
 
   async update(userId: string, taskId: string, dto: UpdateTaskDto) {
