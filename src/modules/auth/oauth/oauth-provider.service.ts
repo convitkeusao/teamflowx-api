@@ -47,18 +47,19 @@ export class OAuthProviderService {
 
   private getProviderConfig(provider: OAuthProvider) {
     const name = provider === 'google' ? 'Google' : 'GitHub';
-    const prefix = provider === 'google' ? 'GOOGLE' : 'PROJECT_GITHUB_APP';
+    const prefix = provider.toUpperCase();
     const clientId = this.configService.get<string>(`${prefix}_CLIENT_ID`);
     const clientSecret = this.configService.get<string>(`${prefix}_CLIENT_SECRET`);
     const apiBaseUrl =
       this.configService.get<string>('API_BASE_URL') ??
       this.configService.get<string>('API_URL') ??
       'http://localhost:3000';
-    const redirectUri =
-      this.configService.get<string>(`${provider.toUpperCase()}_REDIRECT_URI`) ||
-      `${apiBaseUrl.replace(/\/$/, '')}/auth/oauth/${provider}/callback`;
+    const configuredRedirectUri = this.configService.get<string>(`${prefix}_REDIRECT_URI`)?.trim();
+    const redirectUri = configuredRedirectUri || (provider === 'google'
+      ? `${apiBaseUrl.replace(/\/$/, '')}/auth/oauth/google/callback`
+      : undefined);
 
-    if (!clientId || !clientSecret) {
+    if (!clientId || !clientSecret || !redirectUri) {
       throw new ServiceUnavailableException(`${name} sign-in is not configured.`);
     }
     return { clientId, clientSecret, redirectUri };
