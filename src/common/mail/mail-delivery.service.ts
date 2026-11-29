@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { MailError, type MailDeliveryOptions } from '@nestjs/mail';
 import { UnrecoverableError, type Job } from 'bullmq';
 import { MAX_DELIVERY_ATTEMPTS } from '../../modules/auth/email-otp/email-otp.constants.js';
@@ -12,6 +12,7 @@ export type EmailJob = { source: 'otp' | 'outbox'; id: string };
 
 @Injectable()
 export class MailDeliveryService {
+  private readonly logger = new Logger(MailDeliveryService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly cipher: SecretCipher,
@@ -170,6 +171,9 @@ export class MailDeliveryService {
   }
 
   private deliveryError(error: unknown) {
+    if (error instanceof MailError && typeof error.code === 'number') {
+      this.logger.warn(`Mail transport rejected delivery with code ${error.code}.`);
+    }
     // Failed jobs are stored in Redis. Keep addresses, codes and links out of the reason.
     return error instanceof MailError && error.permanent
       ? new UnrecoverableError('Mail delivery rejected permanently')

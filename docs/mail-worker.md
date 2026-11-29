@@ -11,7 +11,9 @@ API lưu yêu cầu gửi mail vào PostgreSQL. Mail worker dùng cùng database
 | `REDIS_URL` | `${{Redis.REDIS_URL}}` khi service Redis tên `Redis` và nằm cùng environment. |
 | `DATABASE_URL_POOLED` hoặc `DATABASE_URL` | Cùng PostgreSQL với API. |
 | `TOTP_ENCRYPTION_KEY` | Cùng giá trị với API để giải mã OTP và dữ liệu email đang chờ. |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS`, `MAIL_SENDER` | Cấu hình SMTP hiện tại. Có thể đặt thêm `MAIL_FROM_NAME`. |
+| `BREVO_API_KEY`, `MAIL_SENDER` | Gửi qua Brevo HTTPS trên Railway Trial hoặc Hobby. Dùng API key và địa chỉ gửi đã xác minh trong Brevo. |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS` | Cấu hình SMTP khi không đặt `BREVO_API_KEY`. SMTP trên Railway cần Pro trở lên. |
+| `MAIL_FROM_NAME` | Tên người gửi, mặc định là `Teamflow`. |
 | `MAIL_QUEUE_PREFIX` | Nếu worker cũ có cấu hình riêng, dùng cùng giá trị. Mặc định là `teamflowx`. |
 
 Deploy worker và kiểm tra log khởi động. Sau đó đổi Start Command của API thành `npm start` và deploy lại API nếu trước đó dùng `npm run start:all`. Thử đăng nhập bằng OTP và kiểm tra email cùng log của service worker. PostgreSQL giữ lại các yêu cầu đang chờ trong lúc chuyển đổi.
