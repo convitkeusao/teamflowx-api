@@ -333,12 +333,13 @@ export class TaskChecklistsService {
   }
 
   async getChecklistProgress(taskId: string) {
-    const [totalItems, completedItems] = await Promise.all([
-      this.prisma.taskChecklistItem.count({ where: { taskId } }),
-      this.prisma.taskChecklistItem.count({
-        where: { taskId, isCompleted: true },
-      }),
-    ]);
+    const counts = await this.prisma.taskChecklistItem.groupBy({
+      by: ['isCompleted'],
+      where: { taskId },
+      _count: { _all: true },
+    });
+    const totalItems = counts.reduce((total, row) => total + row._count._all, 0);
+    const completedItems = counts.find((row) => row.isCompleted)?._count._all ?? 0;
 
     return {
       totalItems,

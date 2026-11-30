@@ -211,7 +211,7 @@ model Board {
   labels  BoardLabel[]
   activities BoardActivity[]
 
-  @@index([groupId])
+  @@index([groupId, createdAt(sort: Desc)])
   @@index([createdBy])
   @@map("boards")
 }
@@ -283,8 +283,9 @@ model Task {
   activities BoardActivity[]
 
   @@index([columnId, position])
-  @@index([columnId, archivedAt])
-  @@index([assigneeId])
+  @@index([columnId, archivedAt, position, id], map: "tasks_column_archive_position_idx")
+  @@index([assigneeId, archivedAt, isCompleted, dueDate, id], map: "tasks_assignee_archive_completion_due_idx")
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "tasks_title_trgm_idx")
   @@index([createdBy])
   @@map("tasks")
 }
@@ -403,11 +404,10 @@ model BoardActivity {
   actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
   task  Task? @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
-  @@index([boardId])
-  @@index([taskId])
   @@index([actorId])
   @@index([createdAt])
-  @@index([boardId, createdAt])
+  @@index([boardId, createdAt(sort: Desc), id(sort: Desc)], map: "board_activities_board_created_id_idx")
+  @@index([taskId, createdAt(sort: Desc), id(sort: Desc)], map: "board_activities_task_created_id_idx")
   @@map("board_activities")
 }
 

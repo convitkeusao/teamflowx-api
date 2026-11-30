@@ -218,8 +218,10 @@ export class TasksService {
       this.prisma.task.findMany({
         where,
         orderBy: [
-          { column: { position: 'asc' } },
-          { columnId: 'asc' },
+          // On a single column, the NULL archive key matches the pagination index.
+          ...(query.columnId
+            ? [{ archivedAt: 'asc' as const }]
+            : [{ column: { position: 'asc' as const } }, { columnId: 'asc' as const }]),
           { position: 'asc' },
           { id: 'asc' },
         ],
@@ -321,6 +323,12 @@ export class TasksService {
       if (updated.count !== 1) throw new NotFoundException('Không tìm thấy công việc.');
       record({ boardId, taskId, action: ActivityAction.TASK_UPDATED, metadata: { taskTitle: task.title, coverChanged: true } });
     });
+    void this.realtime?.emitWithActor(
+      boardId,
+      REALTIME_EVENTS.TASK_UPDATED,
+      { taskId },
+      userId,
+    );
     return { cover };
   }
 

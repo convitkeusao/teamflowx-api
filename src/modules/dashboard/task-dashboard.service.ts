@@ -33,6 +33,8 @@ export class TaskDashboardService {
       this.prisma.task.findMany({
         where,
         orderBy: [
+          // All rows are active, so this only aligns the sort with the index.
+          { archivedAt: 'asc' },
           { isCompleted: 'asc' },
           { dueDate: { sort: 'asc', nulls: 'last' } },
           { id: 'asc' },
