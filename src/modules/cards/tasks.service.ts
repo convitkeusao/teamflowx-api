@@ -17,8 +17,9 @@ import { TaskCommentsService } from '../comments/task-comments.service.js';
 import { TaskChecklistsService } from '../checklists/task-checklists.service.js';
 import { TaskDashboardService } from '../dashboard/task-dashboard.service.js';
 import { taskSelect, toTaskResponse, type TaskWithLabels } from './task-record.js';
-import { getTaskContext } from './task-access.js';
+import { getTaskContext, rejectArchivedWrite } from './task-access.js';
 import { insertCardAtPosition } from './card-position.util.js';
+import { lockTaskOrder, writeTaskPositions, type TaskPositionChange } from './task-order.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { MoveTaskDto } from './dto/move-task.dto.js';
 import { CreateChecklistItemDto } from './dto/create-checklist-item.dto.js';
@@ -65,6 +66,7 @@ export class TasksService {
     }
 
     const { taskResponse, created } = await withActivityTransaction(this.prisma, async (tx, record) => {
+      await lockTaskOrder(tx, [column.id]);
       const currentPosition = await tx.task.aggregate({
         where: { columnId: dto.columnId, archivedAt: null },
         _max: { position: true },
@@ -564,7 +566,18 @@ export class TasksService {
     const taskContext = await getTaskContext(this.prisma, taskId, true);
     await this.boardsService.findOne(userId, taskContext.column.boardId, 'write');
 
-    const movedTask = await withActivityTransaction(this.prisma, async (tx, record) => {
+    const { movedTask, fromColumnId, oldPosition } = await withActivityTransaction(this.prisma, async (tx, record) => {
+      const destinationColumn = await tx.column.findUnique({
+        where: { id: dto.destinationColumnId },
+        select: { id: true, boardId: true, name: true },
+      });
+      if (!destinationColumn) {
+        throw new NotFoundException('Không tìm thấy column đích.');
+      }
+      if (destinationColumn.boardId !== taskContext.column.boardId) {
+        throw new BadRequestException('Không thể chuyển task sang board khác.');
+      }
+      await lockTaskOrder(tx, [taskContext.columnId, destinationColumn.id]);
       const task = await tx.task.findUnique({
         where: { id: taskId },
         select: {
@@ -572,6 +585,7 @@ export class TasksService {
           columnId: true,
           title: true,
           position: true,
+          archivedAt: true,
           column: { select: { boardId: true, name: true } },
         },
       });
@@ -581,81 +595,47 @@ export class TasksService {
       if (task.column.boardId !== taskContext.column.boardId) {
         throw new NotFoundException('Không tìm thấy task trong board này.');
       }
-
-      const destinationColumn = await tx.column.findUnique({
-        where: { id: dto.destinationColumnId },
-        select: { id: true, boardId: true, name: true },
-      });
-      if (!destinationColumn) {
-        throw new NotFoundException('Không tìm thấy column đích.');
+      if (task.columnId !== taskContext.columnId) {
+        throw new ConflictException('Task đã chuyển cột. Hãy tải lại và thử lại.');
       }
-      if (destinationColumn.boardId !== task.column.boardId) {
-        throw new BadRequestException('Không thể chuyển task sang board khác.');
-      }
+      if (task.archivedAt) rejectArchivedWrite();
 
-      const sourceTasks = await tx.task.findMany({
-        where: { columnId: task.columnId, archivedAt: null },
-        orderBy: [{ position: 'asc' }, { id: 'asc' }],
-        select: { id: true, position: true },
+      const sameColumn = task.columnId === destinationColumn.id;
+      const activeTasks = await tx.task.findMany({
+        where: { columnId: { in: sameColumn ? [task.columnId] : [task.columnId, destinationColumn.id] }, archivedAt: null },
+        orderBy: [{ columnId: 'asc' }, { archivedAt: 'asc' }, { position: 'asc' }, { id: 'asc' }],
+        select: { id: true, columnId: true, position: true },
       });
+      const sourceTasks = activeTasks.filter(({ columnId }) => columnId === task.columnId);
       if (!sourceTasks.some(({ id }) => id === taskId)) {
         throw new NotFoundException('Không tìm thấy task trong column nguồn.');
       }
 
-      let targetPosition: number;
-      if (task.columnId === destinationColumn.id) {
-        const { order: reordered, position } = insertCardAtPosition(
-          sourceTasks.filter(({ id }) => id !== taskId), taskId, dto.position,
-        );
-        targetPosition = position;
-
-        const previousPositions = new Map(sourceTasks.map(({ id, position }) => [id, position]));
-        for (const [position, id] of reordered.entries()) {
-          if (previousPositions.get(id) !== position) {
-            await tx.task.updateMany({
-              where: { id, columnId: task.columnId },
-              data: { position },
-            });
-          }
-        }
-      } else {
-        const remainingSource = sourceTasks.filter(({ id }) => id !== taskId);
-        const destinationTasks = await tx.task.findMany({
-          where: { columnId: destinationColumn.id, archivedAt: null },
-          orderBy: [{ position: 'asc' }, { id: 'asc' }],
-          select: { id: true, position: true },
-        });
-        const { order: reorderedDestination, position } = insertCardAtPosition(
-          destinationTasks, taskId, dto.position,
-        );
-        targetPosition = position;
-
-        const moved = await tx.task.updateMany({
-          where: { id: taskId, columnId: task.columnId, archivedAt: null },
-          data: { columnId: destinationColumn.id },
-        });
-        if (moved.count !== 1) {
-          throw new NotFoundException(
-            'Task đã thay đổi hoặc không còn tồn tại.',
-          );
-        }
-
+      const remainingSource = sourceTasks.filter(({ id }) => id !== taskId);
+      const destinationTasks = sameColumn ? remainingSource : activeTasks.filter(({ columnId }) => columnId === destinationColumn.id);
+      const { order, position: targetPosition } = insertCardAtPosition(
+        destinationTasks, taskId, dto.position,
+      );
+      const previousPositions = new Map(destinationTasks.map(({ id, position }) => [id, position]));
+      if (sameColumn) previousPositions.set(taskId, task.position);
+      const changes: TaskPositionChange[] = [];
+      if (!sameColumn) {
         for (const [position, item] of remainingSource.entries()) {
           if (item.position === position) continue;
-          await tx.task.updateMany({
-            where: { id: item.id, columnId: task.columnId },
-            data: { position },
-          });
+          changes.push({ id: item.id, fromColumnId: task.columnId, columnId: task.columnId, position });
         }
-        const previousPositions = new Map(destinationTasks.map(({ id, position }) => [id, position]));
-        for (const [position, id] of reorderedDestination.entries()) {
-          if (previousPositions.get(id) !== position) {
-            await tx.task.updateMany({
-              where: { id, columnId: destinationColumn.id },
-              data: { position },
-            });
-          }
-        }
+      }
+      for (const [position, id] of order.entries()) {
+        if (previousPositions.get(id) === position) continue;
+        changes.push({
+          id,
+          fromColumnId: id === taskId ? task.columnId : destinationColumn.id,
+          columnId: destinationColumn.id,
+          position,
+        });
+      }
+      if (changes.length && await writeTaskPositions(tx, changes) !== changes.length) {
+        throw new ConflictException('Task đã thay đổi. Hãy tải lại và thử lại.');
       }
 
       if (task.columnId !== destinationColumn.id) {
@@ -692,29 +672,29 @@ export class TasksService {
       if (!updatedTask) {
         throw new NotFoundException('Không tìm thấy task sau khi di chuyển.');
       }
-      return toTaskResponse(updatedTask);
+      return { movedTask: toTaskResponse(updatedTask), fromColumnId: task.columnId, oldPosition: task.position };
     });
     if (
-      movedTask.columnId !== taskContext.columnId ||
-      movedTask.position !== taskContext.position
+      movedTask.columnId !== fromColumnId ||
+      movedTask.position !== oldPosition
     ) {
       void this.realtime?.emitWithActor(
         taskContext.column.boardId,
-        movedTask.columnId === taskContext.columnId
+        movedTask.columnId === fromColumnId
           ? REALTIME_EVENTS.TASK_REORDERED
           : REALTIME_EVENTS.TASK_MOVED,
-        movedTask.columnId === taskContext.columnId
+        movedTask.columnId === fromColumnId
           ? {
               taskId,
               columnId: movedTask.columnId,
-              oldPosition: taskContext.position,
+              oldPosition,
               newPosition: movedTask.position,
             }
           : {
               taskId,
-              fromColumnId: taskContext.columnId,
+              fromColumnId,
               toColumnId: movedTask.columnId,
-              oldPosition: taskContext.position,
+              oldPosition,
               newPosition: movedTask.position,
               task: movedTask,
             },
@@ -937,6 +917,7 @@ export class TasksService {
 
     const archivedAt = archive ? new Date() : null;
     await withActivityTransaction(this.prisma, async (tx, record) => {
+      await lockTaskOrder(tx, [task.columnId]);
       const position = archive ? undefined : (await tx.task.aggregate({
         where: { columnId: task.columnId, archivedAt: null },
         _max: { position: true },
