@@ -93,7 +93,7 @@ export class BoardsService {
     const board = await this.getBoard(boardId);
     await this.getGroupAccess(userId, board.groupId, 'write');
 
-    const data: Prisma.BoardUpdateManyMutationInput = {};
+    const data: Prisma.BoardUpdateInput = {};
     if (dto.name !== undefined) {
       data.name = dto.name;
     }
@@ -104,22 +104,18 @@ export class BoardsService {
       data.columnsLocked = dto.columnsLocked;
     }
 
-    const updated = await this.prisma.board.updateMany({
-      where: { id: boardId, groupId: board.groupId },
-      data,
-    });
-    if (updated.count !== 1) {
-      throw new NotFoundException('Không tìm thấy board.');
+    try {
+      return await this.prisma.board.update({
+        where: { id: boardId, groupId: board.groupId },
+        data,
+        select: boardSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new NotFoundException('Không tìm thấy board.');
+      }
+      throw error;
     }
-
-    const updatedBoard = await this.prisma.board.findUnique({
-      where: { id: boardId },
-      select: boardSelect,
-    });
-    if (!updatedBoard) {
-      throw new NotFoundException('Không tìm thấy board.');
-    }
-    return updatedBoard;
   }
 
   async remove(userId: string, boardId: string) {
@@ -148,19 +144,18 @@ export class BoardsService {
   }
 
   private async getGroupAccess(userId: string, groupId: string, access: 'read' | 'write' | 'manage' = 'read') {
-    const group = await this.prisma.group.findUnique({
-      where: { id: groupId },
-      select: { id: true },
-    });
-    if (!group) {
-      throw new NotFoundException('Không tìm thấy project.');
-    }
-
     const membership = await this.prisma.membership.findUnique({
       where: { groupId_userId: { groupId, userId } },
       select: { role: true },
     });
     if (!membership) {
+      const group = await this.prisma.group.findUnique({
+        where: { id: groupId },
+        select: { id: true },
+      });
+      if (!group) {
+        throw new NotFoundException('Không tìm thấy project.');
+      }
       throw new ForbiddenException('Bạn không phải thành viên của project này.');
     }
     if (access === 'write' && !canWriteProject(membership.role)) {

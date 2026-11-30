@@ -1,8 +1,8 @@
 import { ACCESS_COOKIE_NAME } from '../auth/auth.constants.js';
 import {
+  Ack,
   ConnectedSocket,
   MessageBody,
-  OnGatewayConnection,
   OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
@@ -46,7 +46,7 @@ function isAllowedRealtimeOrigin(
   callback(null, process.env.NODE_ENV !== 'production');
 }
 
-type Ack = (response: {
+type BoardAcknowledgement = (response: {
   success: boolean;
   boardId?: string;
   message?: string;
@@ -63,13 +63,13 @@ type Ack = (response: {
 export class RealtimeGateway
   implements
     OnGatewayInit<Namespace>,
-    OnGatewayConnection,
     OnApplicationShutdown
 {
   @WebSocketServer()
   server!: Namespace;
 
   private readonly logger = new Logger(RealtimeGateway.name);
+  private readonly pendingJoins = new WeakMap<Socket, Map<string, symbol>>();
 
   constructor(
     private readonly jwtStrategy: JwtStrategy,
@@ -79,61 +79,66 @@ export class RealtimeGateway
 
   afterInit(server: Namespace): void {
     this.realtimeService.setServer(server);
-  }
-
-  async handleConnection(client: Socket): Promise<void> {
-    try {
-      const token = this.getAccessToken(client);
-      if (!token) {
-        throw new UnauthorizedException('Realtime authentication required.');
-      }
-      const user = await this.jwtStrategy.validateAccessToken(token);
-      client.data = {
-        userId: user.id,
-        sessionId: user.sid,
-        expiresAt: user.expiresAt,
-        boardIds: new Set<string>(),
-      } satisfies RealtimeSocketData;
+    server.use((client, next) => {
+      void this.authenticate(client).then(() => next(), () => {
+        this.logger.warn('Realtime handshake rejected.');
+        next(new Error('Realtime authentication required.'));
+      });
+    });
+    server.on('connection', (client) => {
+      const { expiresAt } = client.data as RealtimeSocketData;
       const expiry = setTimeout(
         () => client.disconnect(true),
-        Math.max(0, user.expiresAt - Date.now()),
+        Math.max(0, expiresAt - Date.now()),
       );
       client.once('disconnect', () => clearTimeout(expiry));
-    } catch (error) {
-      this.logger.warn('Realtime handshake rejected.');
-      client.emit('exception', {
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Realtime authentication failed.',
-      });
-      client.disconnect(true);
+    });
+  }
+
+  private async authenticate(client: Socket): Promise<void> {
+    const token = this.getAccessToken(client);
+    if (!token) {
+      throw new UnauthorizedException('Realtime authentication required.');
     }
+    const user = await this.jwtStrategy.validateAccessToken(token);
+    client.data = {
+      userId: user.id,
+      sessionId: user.sid,
+      expiresAt: user.expiresAt,
+      boardIds: new Set<string>(),
+    } satisfies RealtimeSocketData;
   }
 
   @SubscribeMessage(REALTIME_EVENTS.BOARD_JOIN)
   async joinBoard(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: BoardPayload,
-    ack?: Ack,
+    @Ack() ack?: BoardAcknowledgement,
   ): Promise<void> {
     try {
       const data = this.getSocketData(client);
-      if (
-        !(await this.realtimeService.activeSessionIds([data.sessionId])).has(
-          data.sessionId,
-        )
-      ) {
-        client.disconnect(true);
-        throw new UnauthorizedException(
-          'Realtime session is no longer active.',
-        );
-      }
       const boardId = this.validateBoardPayload(payload);
-      await this.requireBoardAccess(data.userId, boardId);
-      await client.join(boardRoomName(boardId));
-      data.boardIds.add(boardId);
-      ack?.({ success: true, boardId });
+      const pending = this.pendingJoins.get(client) ?? new Map<string, symbol>();
+      this.pendingJoins.set(client, pending);
+      const request = Symbol();
+      pending.set(boardId, request);
+      try {
+        const active = await this.realtimeService.activeSessionIds([data.sessionId]);
+        if (!active.has(data.sessionId)) {
+          client.disconnect(true);
+          throw new UnauthorizedException('Realtime session is no longer active.');
+        }
+        await this.requireBoardAccess(data.userId, boardId);
+        if (!client.connected || pending.get(boardId) !== request) {
+          ack?.({ success: false });
+          return;
+        }
+        await client.join(boardRoomName(boardId));
+        data.boardIds.add(boardId);
+        ack?.({ success: true, boardId });
+      } finally {
+        if (pending.get(boardId) === request) pending.delete(boardId);
+      }
     } catch (error) {
       ack?.({
         success: false,
@@ -146,11 +151,12 @@ export class RealtimeGateway
   async leaveBoard(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: BoardPayload,
-    ack?: Ack,
+    @Ack() ack?: BoardAcknowledgement,
   ): Promise<void> {
     try {
       const data = this.getSocketData(client);
       const boardId = this.validateBoardPayload(payload);
+      this.pendingJoins.get(client)?.delete(boardId);
       await client.leave(boardRoomName(boardId));
       data.boardIds.delete(boardId);
       ack?.({ success: true, boardId });
