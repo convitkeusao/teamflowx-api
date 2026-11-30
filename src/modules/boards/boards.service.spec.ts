@@ -66,7 +66,7 @@ function createFixture(options: FixtureOptions = {}) {
     },
     membership: {
       findUnique: async () =>
-        options.isMember === false
+        options.isMember === false || options.groupExists === false
           ? null
           : { role: options.role ?? GroupRole.MEMBER },
     },
@@ -81,9 +81,15 @@ function createFixture(options: FixtureOptions = {}) {
         }
         return select.name === true ? boardRecord : { id: boardId, groupId };
       },
-      updateMany: async ({ data }: { where: unknown; data: unknown }) => {
+      update: async ({ data }: { where: unknown; data: unknown }) => {
         updateData.push(data);
-        return { count: options.updateCount ?? 1 };
+        if (options.updateCount === 0) {
+          throw new Prisma.PrismaClientKnownRequestError('Board was deleted', {
+            code: 'P2025',
+            clientVersion: 'test',
+          });
+        }
+        return boardRecord;
       },
       deleteMany: async ({ where }: { where: unknown }) => {
         deleteWhere.push(where);
@@ -270,6 +276,14 @@ test('board update rejects an empty patch', async () => {
   await assert.rejects(
     service.update(userId, boardId, {}),
     BadRequestException,
+  );
+});
+
+test('board update returns not found if the board disappears before the write', async () => {
+  const { service } = createFixture({ updateCount: 0 });
+  await assert.rejects(
+    service.update(userId, boardId, { name: 'Updated' }),
+    NotFoundException,
   );
 });
 
