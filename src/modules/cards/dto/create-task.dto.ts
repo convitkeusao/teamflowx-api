@@ -11,6 +11,10 @@ import {
 } from 'class-validator';
 import { TaskPriority } from '../../../generated/prisma/client.js';
 export class CreateTaskDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsUUID('4')
+  clientRequestId?: string;
+
   @IsUUID('4')
   columnId: string;
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
