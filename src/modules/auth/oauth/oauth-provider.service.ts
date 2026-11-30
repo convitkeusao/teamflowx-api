@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -30,6 +31,8 @@ interface GitHubEmail {
 
 @Injectable()
 export class OAuthProviderService {
+  private readonly logger = new Logger(OAuthProviderService.name);
+
   constructor(private readonly configService: ConfigService) { }
 
   getAuthorizationUrl(provider: OAuthProvider, state: string): string {
@@ -85,7 +88,10 @@ export class OAuthProviderService {
         }),
       },
     );
-    if (!tokenResponse.access_token) throw new UnauthorizedException();
+    if (!tokenResponse.access_token) {
+      this.logger.warn('GitHub token exchange did not return an access token.');
+      throw new UnauthorizedException();
+    }
 
     const headers = {
       authorization: `Bearer ${tokenResponse.access_token}`,
@@ -103,6 +109,9 @@ export class OAuthProviderService {
     ]);
     const email = emails.find((item) => item.primary && item.verified)?.email;
     if (!user.id || !email) {
+      this.logger.warn(!user.id
+        ? 'GitHub profile did not include an account ID.'
+        : 'GitHub account did not return a verified primary email.');
       throw new UnauthorizedException(
         'GitHub account needs a verified primary email.',
       );
@@ -155,6 +164,7 @@ export class OAuthProviderService {
   private async fetchJson<T>(url: string, init: RequestInit): Promise<T> {
     const response = await fetch(url, init);
     if (!response.ok) {
+      this.logger.warn(`OAuth provider response from ${new URL(url).hostname}: HTTP ${response.status}.`);
       throw new UnauthorizedException('OAuth provider rejected the request.');
     }
     return (await response.json()) as T;

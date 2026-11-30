@@ -5,6 +5,8 @@ import {
   BadRequestException,
   Controller,
   Get,
+  HttpException,
+  Logger,
   Param,
   Post,
   Query,
@@ -25,6 +27,8 @@ import {
 
 @Controller('auth/oauth')
 export class OAuthController {
+  private readonly logger = new Logger(OAuthController.name);
+
   constructor(
     private readonly oauthService: OAuthService,
     private readonly cookieService: CookieService,
@@ -72,6 +76,7 @@ export class OAuthController {
     failureUrl.searchParams.set('provider', provider);
 
     if (providerError) {
+      this.logger.warn(`OAuth callback (${provider}): provider returned an error.`);
       this.cookieService.consumeOAuthState(req, res, provider, undefined);
       return res.redirect(failureUrl.toString());
     }
@@ -82,6 +87,8 @@ export class OAuthController {
       state,
     );
     if (!oauthState || !code) {
+      const reason = !oauthState ? 'missing or invalid state' : 'missing authorization code';
+      this.logger.warn(`OAuth callback (${provider}): ${reason}.`);
       return res.redirect(failureUrl.toString());
     }
 
@@ -104,6 +111,7 @@ export class OAuthController {
         this.mfaPending.setCookie(res, result.pendingToken);
         const mfaUrl = new URL('/auth/mfa', frontend);
         mfaUrl.searchParams.set('provider', provider);
+        this.logger.log(`OAuth callback (${provider}): MFA required.`);
         return res.redirect(mfaUrl.toString());
       }
       this.cookieService.setSession(
@@ -113,10 +121,16 @@ export class OAuthController {
       );
       const successUrl = new URL('/auth/callback', frontend);
       successUrl.searchParams.set('provider', provider);
+      this.logger.log(`OAuth callback (${provider}): session cookies set.`);
       return res.redirect(successUrl.toString());
     } catch (error) {
       if (error instanceof OAuthLinkRequiredException) {
         failureUrl.searchParams.set('error', 'oauth_link_required');
+        this.logger.warn(`OAuth callback (${provider}): account linking required.`);
+      } else if (error instanceof HttpException) {
+        this.logger.warn(`OAuth callback (${provider}): request failed with HTTP ${error.getStatus()}.`);
+      } else {
+        this.logger.error(`OAuth callback (${provider}): unexpected sign-in error.`);
       }
       return res.redirect(failureUrl.toString());
     }
