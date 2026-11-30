@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import {
   LogMailTransport,
   MailModule as NestMailModule,
+  ResendTransport,
   SmtpTransport,
 } from '@nestjs/mail';
 import { MailService } from './mail.service.js';
@@ -25,33 +26,44 @@ import {
         const isDevelopment = config.get('NODE_ENV') === 'development';
         const user = config.get<string>('MAIL_USER');
         const pass = config.get<string>('MAIL_PASS');
+        const resendApiKey = config.get<string>('RESEND_API_KEY')?.trim();
         const brevoApiKey = config.get<string>('BREVO_API_KEY')?.trim();
-        const sender = config.get<string>('MAIL_SENDER');
-        if (!isDevelopment && brevoApiKey && !sender?.trim()) {
-          throw new Error('MAIL_SENDER must be configured when using BREVO_API_KEY.');
+        const sender = config.get<string>('MAIL_SENDER')?.trim();
+        if (!isDevelopment && (resendApiKey || brevoApiKey) && !sender) {
+          throw new Error('MAIL_SENDER must be configured when using Resend or Brevo.');
         }
-        return {
+        const options = {
           from: {
             name: config.get<string>('MAIL_FROM_NAME') ?? 'Teamflow',
             address: sender ?? user ?? 'teamflow@example.test',
           },
           retry: false as const,
-          transport: isDevelopment
-            ? new LogMailTransport()
-            : brevoApiKey
-              ? new BrevoTransport(brevoApiKey)
-              : new SmtpTransport({
-                  host: config.get<string>('MAIL_HOST'),
-                  port: Number(config.get('MAIL_PORT') ?? 587),
-                  auth: user && pass ? { user, pass } : undefined,
-                  pool: { maxConnections: 2, maxMessages: 100 },
-                  timeouts: {
-                    connect: '10s',
-                    greeting: '10s',
-                    command: '30s',
-                    data: '30s',
-                  },
-                }),
+        };
+
+        if (isDevelopment) {
+          return { ...options, transport: new LogMailTransport() };
+        }
+        if (resendApiKey) {
+          return { ...options, transport: new ResendTransport({ apiKey: resendApiKey }) };
+        }
+        if (brevoApiKey) {
+          return { ...options, transport: new BrevoTransport(brevoApiKey) };
+        }
+
+        return {
+          ...options,
+          transport: new SmtpTransport({
+            host: config.get<string>('MAIL_HOST'),
+            port: Number(config.get('MAIL_PORT') ?? 587),
+            auth: user && pass ? { user, pass } : undefined,
+            pool: { maxConnections: 2, maxMessages: 100 },
+            timeouts: {
+              connect: '10s',
+              greeting: '10s',
+              command: '30s',
+              data: '30s',
+            },
+          }),
         };
       },
     }),
