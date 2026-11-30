@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
+import compression from 'compression';
 import { rewriteApiProxyPath } from './config/api-proxy.js';
 
 async function bootstrap() {
@@ -14,6 +15,13 @@ async function bootstrap() {
   app.getHttpAdapter().getInstance().set('trust proxy', trustedProxies);
 
   app.use(rewriteApiProxyPath);
+  app.use(compression({
+    filter: (request, response) =>
+      request.method === 'GET' &&
+      /^\/(?:boards|tasks)(?:\/|\?|$)/.test(request.url) &&
+      response.statusCode === 200 &&
+      compression.filter(request, response),
+  }));
   app.use(cookieParser());
 
   const rawOrigins = config.get<string>('FRONTEND_URL', '');

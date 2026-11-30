@@ -207,11 +207,13 @@ function createFixture(options: FixtureOptions = {}) {
       return { count: data.length };
     } },
     taskChecklistItem: {
-      count: async ({ where }: { where: { taskId: string; isCompleted?: boolean } }) =>
-        checklistItems.filter((item) =>
-          item.taskId === where.taskId &&
-          (where.isCompleted === undefined || item.isCompleted === where.isCompleted),
-        ).length,
+      groupBy: async ({ where }: { where: { taskId: string } }) =>
+        [false, true].flatMap((isCompleted) => {
+          const count = checklistItems.filter(
+            (item) => item.taskId === where.taskId && item.isCompleted === isCompleted,
+          ).length;
+          return count ? [{ isCompleted, _count: { _all: count } }] : [];
+        }),
       aggregate: async ({ where }: { where: { taskId: string } }) => {
         const positions = checklistItems.filter((item) => item.taskId === where.taskId).map((item) => item.position);
         return { _max: { position: positions.length ? Math.max(...positions) : null } };
