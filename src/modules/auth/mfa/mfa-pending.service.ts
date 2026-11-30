@@ -1,4 +1,5 @@
 import { MFA_COOKIE, MFA_COOKIE_PATH, MFA_TTL_MS } from './mfa.constants.js';
+import { apiCookiePath, isProxiedApiResponse } from '../../../config/api-proxy.js';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -64,10 +65,10 @@ export class MfaPendingService {
     const isProduction = this.config.get('NODE_ENV') === 'production';
     res.cookie(MFA_COOKIE, token, {
       httpOnly: true,
-      sameSite: isProduction ? 'none' : 'lax',
+      sameSite: isProduction && !isProxiedApiResponse(res) ? 'none' : 'lax',
       secure: isProduction,
       maxAge: MFA_TTL_MS,
-      path: MFA_COOKIE_PATH,
+      path: apiCookiePath(res, MFA_COOKIE_PATH),
     });
   }
 
@@ -75,9 +76,9 @@ export class MfaPendingService {
     const isProduction = this.config.get('NODE_ENV') === 'production';
     res.clearCookie(MFA_COOKIE, {
       httpOnly: true,
-      sameSite: isProduction ? 'none' : 'lax',
+      sameSite: isProduction && !isProxiedApiResponse(res) ? 'none' : 'lax',
       secure: isProduction,
-      path: MFA_COOKIE_PATH,
+      path: apiCookiePath(res, MFA_COOKIE_PATH),
     });
   }
 }

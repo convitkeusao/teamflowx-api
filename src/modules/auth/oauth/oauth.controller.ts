@@ -15,6 +15,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import {
+  API_PROXY_PREFIX,
+  isProxiedApiResponse,
+  isProxiedOAuthState,
+  markOAuthState,
+} from '../../../config/api-proxy.js';
 import { CookieService } from '../http/cookie.service.js';
 import { OAuthService } from './oauth.service.js';
 import { OAuthLinkRequiredException } from './oauth-link-required.exception.js';
@@ -40,7 +46,7 @@ export class OAuthController {
   @Get(':provider')
   start(@Param('provider') providerInput: string, @Res() res: Response) {
     const provider = this.parseProvider(providerInput);
-    const state = this.cookieService.createOAuthState();
+    const state = markOAuthState(res, this.cookieService.createOAuthState());
     this.cookieService.setOAuthState(res, provider, state);
     return res.redirect(this.oauthService.getAuthorizationUrl(provider, state));
   }
@@ -53,7 +59,7 @@ export class OAuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const provider = this.parseProvider(providerInput);
-    const state = this.cookieService.createOAuthState();
+    const state = markOAuthState(res, this.cookieService.createOAuthState());
     const authorizationUrl = this.oauthService.getAuthorizationUrl(provider, state);
     this.cookieService.setOAuthState(res, provider, state, currentUser.sid);
     return { authorizationUrl };
@@ -71,6 +77,17 @@ export class OAuthController {
   ) {
     const provider = this.parseProvider(providerInput);
     const frontend = this.cookieService.getFrontendBaseUrl();
+    res.set('Cache-Control', 'no-store');
+    res.set('Referrer-Policy', 'no-referrer');
+    // The registered callback reaches Railway first. Complete it at the origin
+    // that owns the state cookie, where the same state check still runs.
+    if (isProxiedOAuthState(state) && !isProxiedApiResponse(res)) {
+      const relay = new URL(`${API_PROXY_PREFIX}/auth/oauth/${provider}/callback`, frontend);
+      relay.searchParams.set('state', state);
+      if (typeof code === 'string') relay.searchParams.set('code', code);
+      if (typeof providerError === 'string') relay.searchParams.set('error', providerError);
+      return res.redirect(relay.toString());
+    }
     const failureUrl = new URL('/auth/callback', frontend);
     failureUrl.searchParams.set('error', 'oauth');
     failureUrl.searchParams.set('provider', provider);

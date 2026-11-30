@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import type { Request, Response } from 'express';
 import { resolveFrontendUrl } from '../../../config/frontend-url.js';
+import { apiCookiePath, isProxiedApiResponse } from '../../../config/api-proxy.js';
 import {
   ACCESS_TOKEN_TTL_MS,
   REFRESH_TOKEN_TTL_MS,
@@ -48,7 +49,7 @@ export class CookieService {
         secure: this.isProduction(),
         sameSite: 'lax',
         maxAge: 10 * 60 * 1000,
-        path: '/auth/oauth',
+        path: apiCookiePath(res, '/auth/oauth'),
       },
     );
   }
@@ -65,7 +66,7 @@ export class CookieService {
       httpOnly: true,
       secure: this.isProduction(),
       sameSite: 'lax',
-      path: '/auth/oauth',
+      path: apiCookiePath(res, '/auth/oauth'),
     });
     if (typeof cookieState !== 'string' || typeof state !== 'string')
       return null;
@@ -115,41 +116,33 @@ export class CookieService {
     return `oauth_state_${provider}`;
   }
 
-  private getRefreshCookieOptions() {
+  private getSessionCookieOptions(res: Response, path: string) {
     return {
       httpOnly: true,
       secure: this.isProduction(),
-      sameSite: this.isProduction() ? ('none' as const) : ('lax' as const),
-      path: '/auth',
+      sameSite: this.isProduction() && !isProxiedApiResponse(res) ? ('none' as const) : ('lax' as const),
+      path: apiCookiePath(res, path),
     };
   }
 
   private setRefreshCookie(res: Response, refreshToken: string) {
     res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
-      ...this.getRefreshCookieOptions(),
+      ...this.getSessionCookieOptions(res, '/auth'),
       maxAge: REFRESH_TOKEN_TTL_MS,
     });
   }
 
   private clearRefreshCookie(res: Response) {
-    res.clearCookie(REFRESH_COOKIE_NAME, this.getRefreshCookieOptions());
+    res.clearCookie(REFRESH_COOKIE_NAME, this.getSessionCookieOptions(res, '/auth'));
   }
 
   private clearAccessCookie(res: Response) {
-    res.clearCookie(ACCESS_COOKIE_NAME, {
-      httpOnly: true,
-      secure: this.isProduction(),
-      sameSite: this.isProduction() ? 'none' : 'lax',
-      path: '/',
-    });
+    res.clearCookie(ACCESS_COOKIE_NAME, this.getSessionCookieOptions(res, '/'));
   }
 
   private setAccessCookie(res: Response, accessToken: string) {
     res.cookie(ACCESS_COOKIE_NAME, accessToken, {
-      httpOnly: true,
-      secure: this.isProduction(),
-      sameSite: this.isProduction() ? 'none' : 'lax',
-      path: '/',
+      ...this.getSessionCookieOptions(res, '/'),
       maxAge: ACCESS_TOKEN_TTL_MS,
     });
   }
