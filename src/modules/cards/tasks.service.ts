@@ -64,7 +64,7 @@ export class TasksService {
       await this.requireGroupMember(board.groupId, dto.assigneeId);
     }
 
-    const taskResponse = await withActivityTransaction(this.prisma, async (tx, record) => {
+    const { taskResponse, created } = await withActivityTransaction(this.prisma, async (tx, record) => {
       const currentPosition = await tx.task.aggregate({
         where: { columnId: dto.columnId, archivedAt: null },
         _max: { position: true },
@@ -72,6 +72,7 @@ export class TasksService {
 
       const task = await tx.task.create({
         data: {
+          ...(dto.clientRequestId ? { id: dto.clientRequestId } : {}),
           columnId: dto.columnId,
           title: dto.title,
           description: dto.description,
@@ -96,9 +97,19 @@ export class TasksService {
           priority: task.priority,
         },
       });
-      return toTaskResponse(task);
+      return { taskResponse: toTaskResponse(task), created: true };
+    }).catch(async (error: unknown) => {
+      if (!dto.clientRequestId || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      const existing = await this.prisma.task.findFirst({
+        where: { id: dto.clientRequestId, createdBy: userId, column: { boardId } },
+        select: taskSelect,
+      });
+      if (!existing) throw new ConflictException('Không thể tạo công việc với mã yêu cầu này.');
+      return { taskResponse: toTaskResponse(existing), created: false };
     });
-    void this.realtime?.emitWithActor(
+    if (created) void this.realtime?.emitWithActor(
       boardId,
       REALTIME_EVENTS.TASK_CREATED,
       { taskId: taskResponse.id, task: taskResponse },

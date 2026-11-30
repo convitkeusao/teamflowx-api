@@ -10,6 +10,7 @@ import {
 import { ActivityAction, Prisma, TaskPriority } from '../../generated/prisma/client.js';
 import { defer, firstValueFrom } from 'rxjs';
 import { ActivityInterceptor } from '../../common/interceptors/activity-log.interceptor.js';
+import { activityWriter } from '../activity/activity-transaction.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { TasksService } from './tasks.service.js';
@@ -236,8 +237,13 @@ function createFixture(options: FixtureOptions = {}) {
         };
       },
       create: async ({ data }: { data: Record<string, unknown> }) => {
+        if (typeof data.id === 'string' && findTask(data.id)) {
+          throw new Prisma.PrismaClientKnownRequestError('Duplicate task ID', {
+            code: 'P2002', clientVersion: 'test',
+          });
+        }
         createData.push(data);
-        const created = makeTask(taskId, data.position as number);
+        const created = makeTask(typeof data.id === 'string' ? data.id : taskId, data.position as number);
         Object.assign(created, data);
         tasks.push(created);
         return created;
@@ -366,6 +372,14 @@ function createFixture(options: FixtureOptions = {}) {
     },
     task: {
       count: async () => tasks.length,
+      findFirst: async ({ where, select }: {
+        where: { id: string; createdBy: string; column: { boardId: string } };
+        select: Record<string, unknown>;
+      }) => {
+        const task = findTask(where.id);
+        return task?.createdBy === where.createdBy && task.column.boardId === where.column.boardId
+          ? taskFindUnique({ where, select }) : null;
+      },
       findMany: async () => tasks,
       findUnique: taskFindUnique,
       updateMany: taskUpdateMany,
@@ -405,6 +419,20 @@ function createFixture(options: FixtureOptions = {}) {
     boardColumns,
   };
 }
+
+test('retrying task creation with the same request ID returns the saved task once', async () => {
+  const { service, activities, tasks } = createFixture();
+  const dto = { clientRequestId: taskId, columnId, title: 'Save once' };
+  const create = () => activityWriter.run(async (tx, events) => {
+    await tx.boardActivity.createMany({ data: events });
+  }, () => service.create(userId, boardId, dto));
+  const created = await create();
+  assert.equal(created.id, taskId);
+  assert.deepEqual(await create(), created);
+  assert.equal(tasks.length, 1);
+  assert.equal(activities.length, 1);
+  await assert.rejects(service.create(assigneeId, boardId, dto), ConflictException);
+});
 
 test('only the project owner can decide a review submitted by a member', async () => {
   const { service } = createFixture({
