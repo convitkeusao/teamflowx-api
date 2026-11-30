@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
+import { rewriteApiProxyPath } from './config/api-proxy.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -12,6 +13,7 @@ async function bootstrap() {
     .filter(Boolean);
   app.getHttpAdapter().getInstance().set('trust proxy', trustedProxies);
 
+  app.use(rewriteApiProxyPath);
   app.use(cookieParser());
 
   const rawOrigins = config.get<string>('FRONTEND_URL', '');
