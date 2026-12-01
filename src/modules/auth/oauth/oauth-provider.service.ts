@@ -162,7 +162,11 @@ export class OAuthProviderService {
   }
 
   private async fetchJson<T>(url: string, init: RequestInit): Promise<T> {
-    const response = await fetch(url, init);
+    const timeout = AbortSignal.timeout(8_000);
+    const response = await fetch(url, {
+      ...init,
+      signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+    });
     if (!response.ok) {
       this.logger.warn(`OAuth provider response from ${new URL(url).hostname}: HTTP ${response.status}.`);
       throw new UnauthorizedException('OAuth provider rejected the request.');

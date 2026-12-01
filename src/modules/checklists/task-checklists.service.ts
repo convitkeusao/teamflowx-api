@@ -5,7 +5,7 @@ import { BoardsService } from '../boards/boards.service.js';
 import { withActivityTransaction } from '../activity/activity-transaction.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
 import { REALTIME_EVENTS } from '../realtime/realtime.constants.js';
-import { getTaskContext, rejectArchivedWrite } from '../cards/task-access.js';
+import { getTaskBoardId, getTaskContext, rejectArchivedWrite } from '../cards/task-access.js';
 import type { CreateChecklistItemDto } from '../cards/dto/create-checklist-item.dto.js';
 import type { ReorderChecklistItemsDto } from '../cards/dto/reorder-checklist-items.dto.js';
 import type { UpdateChecklistItemDto } from '../cards/dto/update-checklist-item.dto.js';
@@ -83,8 +83,8 @@ export class TaskChecklistsService {
   }
 
   async findChecklistItems(userId: string, taskId: string) {
-    const task = await getTaskContext(this.prisma, taskId);
-    await this.boardsService.findOne(userId, task.column.boardId);
+    const boardId = await getTaskBoardId(this.prisma, taskId);
+    await this.boardsService.findOne(userId, boardId);
 
     const items = await this.prisma.taskChecklistItem.findMany({
       where: { taskId },

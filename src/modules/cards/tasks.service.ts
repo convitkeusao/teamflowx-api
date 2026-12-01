@@ -13,6 +13,9 @@ import {
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { withActivityTransaction } from '../activity/activity-transaction.js';
+import { pageResponse, pageWindow } from '../../common/http/pagination.js';
+import { measurePerformance } from '../../common/http/request-performance.js';
+import type { BoardWriteAccess } from '../../common/guards/project-roles.guard.js';
 import { TaskCommentsService } from '../comments/task-comments.service.js';
 import { TaskChecklistsService } from '../checklists/task-checklists.service.js';
 import { TaskDashboardService } from '../dashboard/task-dashboard.service.js';
@@ -34,26 +37,37 @@ import { ListBoardTasksDto } from './dto/list-board-tasks.dto.js';
 import { ListMyTasksDto } from './dto/list-my-tasks.dto.js';
 import { ListArchivedTasksDto } from './dto/list-archived-tasks.dto.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
+import type { RealtimeActor } from '../realtime/realtime.types.js';
 import { REALTIME_EVENTS } from '../realtime/realtime.constants.js';
 import { parseGitHubPullRequest, readGitHubPullRequest } from './github-pull-request.js';
+
+const { labels: _labels, ...newTaskSelect } = taskSelect;
 
 @Injectable()
 export class TasksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly boardsService: BoardsService,
+    private readonly comments: TaskCommentsService,
+    private readonly checklists: TaskChecklistsService,
+    private readonly dashboard: TaskDashboardService,
     @Optional() private readonly realtime?: RealtimeService,
-    @Optional() private readonly comments: TaskCommentsService = new TaskCommentsService(prisma, boardsService, realtime),
-    @Optional() private readonly checklists: TaskChecklistsService = new TaskChecklistsService(prisma, boardsService, realtime),
-    @Optional() private readonly dashboard: TaskDashboardService = new TaskDashboardService(prisma),
   ) {}
 
-  async create(userId: string, boardId: string, dto: CreateTaskDto) {
-    const board = await this.boardsService.findOne(userId, boardId, 'write');
-    const column = await this.prisma.column.findUnique({
+  async create(
+    userId: string,
+    boardId: string,
+    dto: CreateTaskDto,
+    access?: BoardWriteAccess,
+    actor?: RealtimeActor,
+  ) {
+    const groupId = access?.boardId === boardId && access.userId === userId
+      ? access.groupId
+      : (await measurePerformance('task_board_access', () => this.boardsService.findOne(userId, boardId, 'write'))).groupId;
+    const column = await measurePerformance('task_column', () => this.prisma.column.findUnique({
       where: { id: dto.columnId },
       select: { id: true, boardId: true },
-    });
+    }));
     if (!column) {
       throw new NotFoundException('Không tìm thấy column.');
     }
@@ -61,18 +75,19 @@ export class TasksService {
       throw new BadRequestException('Column không thuộc board này.');
     }
 
-    if (dto.assigneeId) {
-      await this.requireGroupMember(board.groupId, dto.assigneeId);
+    if (dto.assigneeId && dto.assigneeId.toLowerCase() !== userId.toLowerCase()) {
+      const assigneeId = dto.assigneeId;
+      await measurePerformance('task_assignee', () => this.requireGroupMember(groupId, assigneeId));
     }
 
     const { taskResponse, created } = await withActivityTransaction(this.prisma, async (tx, record) => {
-      await lockTaskOrder(tx, [column.id]);
-      const currentPosition = await tx.task.aggregate({
+      await measurePerformance('task_order_lock', () => lockTaskOrder(tx, [column.id]));
+      const currentPosition = await measurePerformance('task_position', () => tx.task.aggregate({
         where: { columnId: dto.columnId, archivedAt: null },
         _max: { position: true },
-      });
+      }));
 
-      const task = await tx.task.create({
+      const task = await measurePerformance('task_insert', () => tx.task.create({
         data: {
           ...(dto.clientRequestId ? { id: dto.clientRequestId } : {}),
           columnId: dto.columnId,
@@ -87,8 +102,8 @@ export class TasksService {
               : currentPosition._max.position + 1,
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
         },
-        select: taskSelect,
-      });
+        select: newTaskSelect,
+      }));
       record({
         boardId,
         taskId: task.id,
@@ -99,7 +114,7 @@ export class TasksService {
           priority: task.priority,
         },
       });
-      return { taskResponse: toTaskResponse(task), created: true };
+      return { taskResponse: toTaskResponse({ ...task, labels: [] }), created: true };
     }).catch(async (error: unknown) => {
       if (!dto.clientRequestId || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
         throw error;
@@ -115,7 +130,7 @@ export class TasksService {
       boardId,
       REALTIME_EVENTS.TASK_CREATED,
       { taskId: taskResponse.id, task: taskResponse },
-      userId,
+      actor ?? userId,
     );
     return taskResponse;
   }
@@ -125,6 +140,7 @@ export class TasksService {
     boardId: string,
     query: ListBoardTasksDto = new ListBoardTasksDto(),
   ) {
+    const window = pageWindow(query.page, query.limit);
     const board = await this.boardsService.findOne(userId, boardId);
     const conditions: Prisma.TaskWhereInput[] = [
       { column: { is: { boardId } } },
@@ -226,7 +242,8 @@ export class TasksService {
       },
     });
 
-    const tasksQuery = this.prisma.$transaction([
+    const [columns, total, tasks] = await this.prisma.$transaction([
+      columnsQuery,
       this.prisma.task.count({ where }),
       this.prisma.task.findMany({
         where,
@@ -238,12 +255,11 @@ export class TasksService {
           { position: 'asc' },
           { id: 'asc' },
         ],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
+        skip: window.skip,
+        take: window.take,
         select: taskSelect,
       }),
-    ]);
-    const [columns, [total, tasks]] = await Promise.all([columnsQuery, tasksQuery]);
+    ], { isolationLevel: 'RepeatableRead' });
 
     const tasksByColumn = new Map<string, TaskWithLabels[]>();
     for (const task of tasks) {
@@ -252,23 +268,20 @@ export class TasksService {
       tasksByColumn.set(task.columnId, columnTasks);
     }
 
-    return {
-      items: columns.map((column) => ({
+    return pageResponse(
+      columns.map((column) => ({
         ...column,
         tasks: (tasksByColumn.get(column.id) ?? []).map((task) =>
           toTaskResponse(task),
         ),
       })),
-      meta: {
-        page: query.page,
-        limit: query.limit,
-        total,
-        totalPages: Math.ceil(total / query.limit),
-      },
-    };
+      window,
+      total,
+    );
   }
 
   async findArchivedByBoard(userId: string, boardId: string, { page, limit, search }: ListArchivedTasksDto) {
+    const window = pageWindow(page, limit);
     await this.boardsService.findOne(userId, boardId);
     const query = search?.trim();
     const reference = query?.match(/^r\s*-?\s*(\d+)$/i);
@@ -285,10 +298,10 @@ export class TasksService {
       this.prisma.task.count({ where }),
       this.prisma.task.findMany({
         where, orderBy: [{ archivedAt: 'desc' }, { id: 'asc' }],
-        skip: (page - 1) * limit, take: limit, select: taskSelect,
+        skip: window.skip, take: window.take, select: taskSelect,
       }),
-    ]);
-    return { items: tasks.map((task) => toTaskResponse(task)), meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+    ], { isolationLevel: 'RepeatableRead' });
+    return pageResponse(tasks.map(toTaskResponse), window, total);
   }
 
   countDueSoon(userId: string) {
@@ -373,15 +386,14 @@ export class TasksService {
     return this.comments.removeComment(userId, commentId);
   }
 
-  async update(userId: string, taskId: string, dto: UpdateTaskDto) {
+  async update(userId: string, taskId: string, dto: UpdateTaskDto, actor?: RealtimeActor) {
     if (Object.keys(dto).length === 0) {
       throw new BadRequestException('Cần cung cấp thông tin cần cập nhật.');
     }
 
     const task = await getTaskContext(this.prisma, taskId, true);
-    const board = await this.boardsService.findOne(userId, task.column.boardId, 'write');
+    const board = await this.boardsService.findOne(userId, task.column.boardId, dto.reviewAction ? 'manage' : 'write');
     if (dto.reviewAction) {
-      await this.boardsService.findOne(userId, task.column.boardId, 'manage');
       if (dto.isCompleted !== undefined) {
         throw new BadRequestException('Hãy gửi quyết định duyệt riêng.');
       }
@@ -389,7 +401,7 @@ export class TasksService {
         throw new ConflictException('Công việc này không còn chờ duyệt.');
       }
     }
-    if (dto.assigneeId) {
+    if (dto.assigneeId && dto.assigneeId.toLowerCase() !== userId.toLowerCase()) {
       await this.requireGroupMember(board.groupId, dto.assigneeId);
     }
 
@@ -455,14 +467,6 @@ export class TasksService {
     }
 
     const assigneeChanged = changes.assigneeId !== undefined;
-    const newAssignee =
-      assigneeChanged && dto.assigneeId
-        ? await this.prisma.user.findUnique({
-            where: { id: dto.assigneeId },
-            select: { id: true, fullName: true },
-          })
-        : null;
-
     const updatedTask = await withActivityTransaction(this.prisma, async (tx, record) => {
       const wasPending = task.reviewPending ?? false;
       let pending = wasPending;
@@ -518,19 +522,6 @@ export class TasksService {
               : {}),
           },
         });
-
-        if (assigneeChanged) {
-          record({
-            boardId: task.column.boardId,
-            taskId,
-            action: ActivityAction.TASK_ASSIGNED,
-            metadata: {
-              taskTitle: dto.title ?? task.title,
-              oldAssignee: task.assignee,
-              newAssignee,
-            },
-          });
-        }
       }
 
       const updatedTask = await tx.task.findUnique({
@@ -540,6 +531,19 @@ export class TasksService {
       if (!updatedTask) {
         throw new NotFoundException('Không tìm thấy task.');
       }
+      if (assigneeChanged) {
+        const assignee = updatedTask.assignee;
+        record({
+          boardId: task.column.boardId,
+          taskId,
+          action: ActivityAction.TASK_ASSIGNED,
+          metadata: {
+            taskTitle: updatedTask.title,
+            oldAssignee: task.assignee,
+            newAssignee: assignee ? { id: assignee.id, fullName: assignee.fullName } : null,
+          },
+        });
+      }
       return toTaskResponse(updatedTask);
     });
     if (Object.keys(changes).length > 0) {
@@ -548,15 +552,9 @@ export class TasksService {
         REALTIME_EVENTS.TASK_UPDATED,
         {
           taskId,
-          changes: Object.fromEntries(
-            Object.entries(changes).map(([key, value]) => [
-              key,
-              { old: value.oldValue, new: value.newValue },
-            ]),
-          ),
           task: updatedTask,
         },
-        userId,
+        actor ?? userId,
       );
     }
     return updatedTask;

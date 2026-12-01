@@ -13,15 +13,29 @@ import type { Request } from 'express';
 import type { AuthenticatedUser } from '../../modules/auth/strategies/jwt.strategy.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { canWriteProject } from '../../modules/projects/project-permissions.js';
+import { measurePerformance } from '../http/request-performance.js';
+
+export const boardWriteAccess = Symbol('boardWriteAccess');
+
+export type BoardWriteAccess = { boardId: string; groupId: string; userId: string };
+
+export type BoardWriteRequest = Request & {
+  user?: AuthenticatedUser;
+  [boardWriteAccess]?: BoardWriteAccess;
+};
 
 @Injectable()
 export class ProjectWriteGuard implements CanActivate {
   constructor(private readonly prisma: PrismaService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const { params, user } = context
-      .switchToHttp()
-      .getRequest<Request & { user?: AuthenticatedUser }>();
+    return measurePerformance('authz', () =>
+      this.authorize(context.switchToHttp().getRequest<BoardWriteRequest>()),
+    );
+  }
+
+  private async authorize(request: BoardWriteRequest): Promise<boolean> {
+    const { params, user } = request;
     if (!user) throw new UnauthorizedException();
 
     // Route parameters identify the resource being written. Task label removal
@@ -41,18 +55,19 @@ export class ProjectWriteGuard implements CanActivate {
       throw new BadRequestException('ID dự án hoặc tài nguyên không hợp lệ.');
     }
 
-    const groupId = await this.resolveProjectId(key, id);
+    const groupId = await measurePerformance('authz_resource', () => this.resolveProjectId(key, id));
     if (!groupId) throw new NotFoundException('Không tìm thấy tài nguyên.');
 
-    const membership = await this.prisma.membership.findUnique({
+    const membership = await measurePerformance('authz_membership', () => this.prisma.membership.findUnique({
       where: { groupId_userId: { groupId, userId: user.id } },
       select: { role: true },
-    });
+    }));
     if (!membership)
       throw new ForbiddenException('Bạn không phải thành viên của dự án.');
     if (!canWriteProject(membership.role)) {
       throw new ForbiddenException('Bạn chỉ có quyền xem trong dự án này.');
     }
+    if (key === 'boardId') request[boardWriteAccess] = { boardId: id, groupId, userId: user.id };
     return true;
   }
 

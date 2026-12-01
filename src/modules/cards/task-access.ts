@@ -1,6 +1,15 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 
+export async function getTaskBoardId(prisma: PrismaService, taskId: string) {
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: { column: { select: { boardId: true } } },
+  });
+  if (!task) throw new NotFoundException('Không tìm thấy task.');
+  return task.column.boardId;
+}
+
 export async function getTaskContext(prisma: PrismaService, taskId: string, writable = false) {
   const task = await prisma.task.findUnique({
     where: { id: taskId },

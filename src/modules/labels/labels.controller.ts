@@ -14,7 +14,6 @@ import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy.js';
 import { CreateBoardLabelDto } from './dto/create-board-label.dto.js';
 import { UpdateBoardLabelDto } from './dto/update-board-label.dto.js';
 import { LabelsService } from './labels.service.js';
-type AuthenticatedRequest = Request & { user: AuthenticatedUser };
 @Controller('boards/:boardId/labels')
 export class BoardLabelsController {
   constructor(private readonly labelsService: LabelsService) {}
