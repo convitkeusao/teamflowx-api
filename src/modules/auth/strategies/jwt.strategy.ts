@@ -6,6 +6,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import type { Request } from 'express';
 import { PrismaService } from '../../../prisma/prisma.service.js';
+import { measurePerformance } from '../../../common/http/request-performance.js';
 
 interface AccessTokenPayload {
   sub: string;
@@ -43,7 +44,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Access token không hợp lệ.');
     }
 
-    const session = await this.prisma.authSession.findFirst({
+    const session = await measurePerformance('session', () => this.prisma.authSession.findFirst({
       where: {
         id: payload.sid,
         userId: payload.sub,
@@ -60,7 +61,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
           },
         },
       },
-    });
+    }));
 
     if (!session) {
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ.');

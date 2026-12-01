@@ -7,6 +7,8 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ListActivitiesDto } from './dto/list-activities.dto.js';
+import { getTaskBoardId } from '../cards/task-access.js';
+import { pageResponse, pageWindow } from '../../common/http/pagination.js';
 
 const activitySelect = {
   id: true,
@@ -87,17 +89,11 @@ export class ActivityService {
   }
 
   async findByTask(userId: string, taskId: string, query: ListActivitiesDto) {
-    const task = await this.prisma.task.findUnique({
-      where: { id: taskId },
-      select: { id: true, column: { select: { boardId: true } } },
-    });
-    if (!task) {
-      throw new NotFoundException('Không tìm thấy task.');
-    }
-    await this.boardsService.findOne(userId, task.column.boardId);
+    const boardId = await getTaskBoardId(this.prisma, taskId);
+    await this.boardsService.findOne(userId, boardId);
 
     const where: Prisma.BoardActivityWhereInput = {
-      boardId: task.column.boardId,
+      boardId,
       taskId,
       ...(query.action ? { action: query.action } : {}),
       ...(query.actorId ? { actorId: query.actorId } : {}),
@@ -109,27 +105,18 @@ export class ActivityService {
     where: Prisma.BoardActivityWhereInput,
     query: ListActivitiesDto,
   ) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
+    const window = pageWindow(query.page, query.limit);
     const [items, total] = await this.prisma.$transaction([
       this.prisma.boardActivity.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * limit,
-        take: limit,
+        skip: window.skip,
+        take: window.take,
         select: activitySelect,
       }),
       this.prisma.boardActivity.count({ where }),
-    ]);
+    ], { isolationLevel: 'RepeatableRead' });
 
-    return {
-      items,
-      meta: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
+    return pageResponse(items, window, total);
   }
 }

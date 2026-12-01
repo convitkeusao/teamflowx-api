@@ -105,3 +105,33 @@ test('empty rooms skip database reads', async () => {
   assert.equal(roomChecks, 1);
   assert.equal(databaseReads, 0);
 });
+
+test('a slow revocation scan does not start a second database query', async () => {
+  let reads = 0;
+  let disconnected = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const prisma = {
+    authSession: { findMany: async () => {
+      reads++;
+      await pending;
+      return [];
+    } },
+  } as unknown as PrismaService;
+  const service = new RealtimeService(prisma);
+  service.setServer({
+    sockets: new Map([['socket', {
+      data: { sessionId: 'session' },
+      disconnect: () => { disconnected++; },
+    }]]),
+  } as unknown as Namespace);
+
+  const first = service.disconnectRevokedSessions();
+  await service.disconnectRevokedSessions();
+  assert.equal(reads, 1);
+  release();
+  await first;
+  assert.equal(disconnected, 1);
+  await service.disconnectRevokedSessions();
+  assert.equal(reads, 2);
+});

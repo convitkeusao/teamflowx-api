@@ -14,6 +14,9 @@ import { activityWriter } from '../activity/activity-transaction.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { TasksService } from './tasks.service.js';
+import { TaskCommentsService } from '../comments/task-comments.service.js';
+import { TaskChecklistsService } from '../checklists/task-checklists.service.js';
+import { TaskDashboardService } from '../dashboard/task-dashboard.service.js';
 import type { TaskPositionChange } from './task-order.js';
 import { parseGitHubPullRequest, readGitHubPullRequest } from './github-pull-request.js';
 
@@ -429,7 +432,13 @@ function createFixture(options: FixtureOptions = {}) {
   } as unknown as BoardsService;
 
   return {
-    service: new TasksService(prisma, boardsService),
+    service: new TasksService(
+      prisma,
+      boardsService,
+      new TaskCommentsService(prisma, boardsService),
+      new TaskChecklistsService(prisma, boardsService),
+      new TaskDashboardService(prisma),
+    ),
     tasks,
     createData,
     updateData,
@@ -628,12 +637,24 @@ test('my tasks reads assignments from two projects and applies the membership sc
     },
   } as unknown as PrismaService;
 
-  const result = await new TasksService(prisma, {} as BoardsService).findAssignedToUser(userId, { page: 1, limit: 25 });
+  const result = await new TaskDashboardService(prisma).findAssignedToUser(userId, { page: 1, limit: 25 });
   assert.deepEqual(result.items.map((task) => [task.id, task.project.id, task.boardName]), [
     ['first-task', groupId, 'Kanban'],
     ['second-task', secondProject, 'Kanban'],
   ]);
   assert.equal(result.meta.total, 2);
+});
+
+test('create can reuse authorization for the same board and actor only', async () => {
+  const { service } = createFixture({ hasBoardAccess: false });
+  const access = { boardId, groupId, userId };
+  const dto = { columnId, title: 'Authorized task' };
+
+  await assert.rejects(() => service.create(userId, boardId, dto, { ...access, boardId: 'other' }), ForbiddenException);
+  await assert.rejects(() => service.create(userId, boardId, dto, { ...access, userId: 'other' }), ForbiddenException);
+  const task = await service.create(userId, boardId, dto, access);
+  assert.equal(task.title, dto.title);
+  assert.deepEqual(task.labels, []);
 });
 
 test('create starts at position zero when the column has no tasks', async () => {

@@ -3,6 +3,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { taskSelect, toTaskResponse } from '../cards/task-record.js';
 import type { ListMyTasksDto } from '../cards/dto/list-my-tasks.dto.js';
+import { pageResponse, pageWindow } from '../../common/http/pagination.js';
 
 @Injectable()
 export class TaskDashboardService {
@@ -24,6 +25,7 @@ export class TaskDashboardService {
   }
 
   async findAssignedToUser(userId: string, { page, limit }: ListMyTasksDto) {
+    const window = pageWindow(page, limit);
     const where: Prisma.TaskWhereInput = {
       assigneeId: userId,
       archivedAt: null,
@@ -39,8 +41,8 @@ export class TaskDashboardService {
           { dueDate: { sort: 'asc', nulls: 'last' } },
           { id: 'asc' },
         ],
-        skip: (page - 1) * limit,
-        take: limit,
+        skip: window.skip,
+        take: window.take,
         select: {
           ...taskSelect,
           column: {
@@ -52,14 +54,15 @@ export class TaskDashboardService {
         },
       }),
       this.prisma.task.count({ where }),
-    ]);
-    return {
-      items: items.map(({ column: { board, ...column }, ...task }) => ({
+    ], { isolationLevel: 'RepeatableRead' });
+    return pageResponse(
+      items.map(({ column: { board, ...column }, ...task }) => ({
         ...toTaskResponse({ ...task, column }),
         project: board.group,
         boardName: board.name,
       })),
-      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
-    };
+      window,
+      total,
+    );
   }
 }

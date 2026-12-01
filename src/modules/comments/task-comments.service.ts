@@ -1,11 +1,12 @@
 import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { pageWindow, readPage } from '../../common/http/pagination.js';
 import { ActivityAction, type Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { withActivityTransaction } from '../activity/activity-transaction.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
 import { REALTIME_EVENTS } from '../realtime/realtime.constants.js';
-import { getTaskContext, rejectArchivedWrite } from '../cards/task-access.js';
+import { getTaskBoardId, getTaskContext, rejectArchivedWrite } from '../cards/task-access.js';
 import type { CreateTaskCommentDto } from '../cards/dto/create-task-comment.dto.js';
 import type { ListTaskCommentsDto } from '../cards/dto/list-task-comments.dto.js';
 import type { UpdateTaskCommentDto } from '../cards/dto/update-task-comment.dto.js';
@@ -72,32 +73,22 @@ export class TaskCommentsService {
     taskId: string,
     pagination: ListTaskCommentsDto,
   ) {
-    const task = await getTaskContext(this.prisma, taskId);
-    await this.boardsService.findOne(userId, task.column.boardId);
+    const boardId = await getTaskBoardId(this.prisma, taskId);
+    await this.boardsService.findOne(userId, boardId);
 
-    const page = pagination.page ?? 1;
-    const limit = pagination.limit ?? 20;
+    const window = pageWindow(pagination.page, pagination.limit);
     const where = { taskId };
-    const [items, total] = await Promise.all([
-      this.prisma.taskComment.findMany({
+    return this.prisma.$transaction((tx) => readPage(
+      window,
+      () => tx.taskComment.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * limit,
-        take: limit,
+        skip: window.skip,
+        take: window.take,
         select: taskCommentSelect,
       }),
-      this.prisma.taskComment.count({ where }),
-    ]);
-
-    return {
-      items,
-      meta: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
+      () => tx.taskComment.count({ where }),
+    ), { isolationLevel: 'RepeatableRead' });
   }
 
   async updateComment(

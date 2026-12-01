@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { rewriteApiProxyPath } from './config/api-proxy.js';
+import { monitorProcessPerformance, requestPerformance } from './common/http/request-performance.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -14,6 +15,8 @@ async function bootstrap() {
     .filter(Boolean);
   app.getHttpAdapter().getInstance().set('trust proxy', trustedProxies);
 
+  const sampleRate = Number(config.get<string>('PERFORMANCE_SAMPLE_RATE', '0'));
+  app.use(requestPerformance(sampleRate));
   app.use(rewriteApiProxyPath);
   app.use(compression({
     filter: (request, response) =>
@@ -35,12 +38,14 @@ async function bootstrap() {
   app.enableCors({
     origin: corsOrigins.length > 0 ? corsOrigins : isProduction ? false : true,
     credentials: true,
+    exposedHeaders: ['Server-Timing', 'X-Request-Id'],
     maxAge: 600,
   });
 
   app.enableShutdownHooks();
 
   await app.listen(Number(config.get<string>('PORT', '3000')));
+  app.getHttpServer().once('close', monitorProcessPerformance(sampleRate));
 }
 
 await bootstrap();
