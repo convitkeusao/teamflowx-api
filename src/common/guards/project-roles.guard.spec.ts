@@ -23,6 +23,8 @@ import {
 import { TasksService } from '../../modules/cards/tasks.service.js';
 import { ProjectsController } from '../../modules/projects/projects.controller.js';
 import { ProjectsService } from '../../modules/projects/projects.service.js';
+import { requestPerformance } from '../http/request-performance.js';
+import { ServerTimingInterceptor } from '../interceptors/server-timing.interceptor.js';
 
 test('the same user can write in a Member project and only read in a Viewer project', async (t) => {
   const memberProject = '00000000-0000-4000-8000-000000000001';
@@ -96,7 +98,11 @@ test('the same user can write in a Member project and only read in a Viewer proj
               },
             }),
           },
-          board: { findUnique: () => ({ groupId: viewerProject }) },
+          board: {
+            findUnique: ({ where }: { where: { id: string } }) => ({
+              groupId: where.id === memberBoard ? memberProject : viewerProject,
+            }),
+          },
           membership: {
             findUnique: ({
               where,
@@ -128,6 +134,15 @@ test('the same user can write in a Member project and only read in a Viewer proj
       {
         provide: TasksService,
         useValue: {
+          create: (
+            actorId: string,
+            boardId: string,
+            _dto: unknown,
+            access: unknown,
+          ) => {
+            assert.deepEqual(access, { boardId, groupId: memberProject, userId: actorId });
+            return { id: memberTask };
+          },
           update: (actorId: string, taskId: string, dto: { title: string }) =>
             withActivityTransaction(activityPrisma, async (_tx, record) => {
               record({
@@ -153,6 +168,8 @@ test('the same user can write in a Member project and only read in a Viewer proj
 
   const app = await NestFactory.create(TestModule, { logger: false });
   t.after(() => app.close());
+  app.use(requestPerformance(1));
+  app.useGlobalInterceptors(new ServerTimingInterceptor());
   app.use((req: Request, _res: Response, next: NextFunction) => {
     Object.assign(req, { user: { id: userId } });
     next();
@@ -179,6 +196,14 @@ test('the same user can write in a Member project and only read in a Viewer proj
     method: 'POST',
   });
   assert.equal(viewerCreate.status, 403);
+  const memberCreate = await fetch(`${url}/boards/${memberBoard}/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'New task' }),
+  });
+  assert.equal(memberCreate.status, 201);
+  assert.ok(memberCreate.headers.get('x-request-id'));
+  assert.match(memberCreate.headers.get('server-timing') ?? '', /authz_membership;dur=/);
   const viewerUpdate = await fetch(`${url}/projects/${viewerProject}`, {
     method: 'PATCH',
   });

@@ -7,13 +7,16 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "build": "prisma generate --config prisma7.config.ts && nest build",
+    "generate": "prisma generate --config prisma7.config.ts",
+    "build": "npm run generate && nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\"",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test \"dist/src/**/*.spec.js\"",
     "test:boards": "tsx --test src/modules/boards/boards.service.spec.ts",
     "test:columns": "tsx --test src/modules/columns/columns.service.spec.ts",
     "test:projects": "tsx --test src/modules/projects/projects.service.spec.ts",
@@ -71,5 +74,16 @@
   },
   "engines": {
     "node": "^24.15.0 || >=26.0.0"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    },
+    "@nestjs/mau": {
+      "undici": "6.29.1",
+      "external-editor": {
+        "tmp": "0.2.7"
+      }
+    }
   }
 }

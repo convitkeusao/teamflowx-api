@@ -12,7 +12,9 @@ import {
   Min,
 } from 'class-validator';
 import { TaskPriority } from '../../../generated/prisma/client.js';
-export class ListBoardTasksDto {
+import { PageNumberDto } from '../../../common/http/pagination.js';
+
+export class ListBoardTasksDto extends PageNumberDto {
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
@@ -44,11 +46,6 @@ export class ListBoardTasksDto {
   })
   @IsBoolean()
   overdue?: boolean;
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  page = 1;
   @IsOptional()
   @Type(() => Number)
   @IsInt()

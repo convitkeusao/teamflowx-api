@@ -24,6 +24,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { boardRoomName, REALTIME_EVENTS } from './realtime.constants.js';
 import { RealtimeService } from './realtime.service.js';
 import type { RealtimeSocketData } from './realtime.types.js';
+import { shouldSamplePerformance } from '../../common/http/request-performance.js';
 
 interface BoardPayload {
   boardId: string;
@@ -55,6 +56,12 @@ type BoardAcknowledgement = (response: {
 @Injectable()
 @WebSocketGateway({
   namespace: '/',
+  path: '/socket.io',
+  transports: ['websocket'],
+  allowRequest: (request, callback) =>
+    isAllowedRealtimeOrigin(request.headers.origin, (error, allowed) =>
+      callback(error?.message ?? null, allowed === true),
+    ),
   cors: {
     origin: isAllowedRealtimeOrigin,
     credentials: true,
@@ -80,10 +87,20 @@ export class RealtimeGateway
   afterInit(server: Namespace): void {
     this.realtimeService.setServer(server);
     server.use((client, next) => {
-      void this.authenticate(client).then(() => next(), () => {
-        this.logger.warn('Realtime handshake rejected.');
-        next(new Error('Realtime authentication required.'));
-      });
+      const start = performance.now();
+      const sampled = shouldSamplePerformance(Number(process.env.PERFORMANCE_SAMPLE_RATE));
+      const report = (accepted: boolean) => {
+        if (sampled) this.logger.log(JSON.stringify({
+          event: 'realtime_handshake_performance',
+          accepted,
+          ms: performance.now() - start,
+          connections: server.sockets.size,
+        }));
+      };
+      void this.authenticate(client).then(
+        () => { report(true); next(); },
+        () => { report(false); next(new Error('Realtime authentication required.')); },
+      );
     });
     server.on('connection', (client) => {
       const { expiresAt } = client.data as RealtimeSocketData;
@@ -123,12 +140,16 @@ export class RealtimeGateway
       const request = Symbol();
       pending.set(boardId, request);
       try {
-        const active = await this.realtimeService.activeSessionIds([data.sessionId]);
+        const [active, board] = await Promise.all([
+          this.realtimeService.activeSessionIds([data.sessionId]),
+          this.prisma.board.findUnique({ where: { id: boardId }, select: { groupId: true } }),
+        ]);
         if (!active.has(data.sessionId)) {
           client.disconnect(true);
           throw new UnauthorizedException('Realtime session is no longer active.');
         }
-        await this.requireBoardAccess(data.userId, boardId);
+        if (!board) throw new NotFoundException('Không tìm thấy board.');
+        await this.requireBoardAccess(data.userId, board.groupId);
         if (!client.connected || pending.get(boardId) !== request) {
           ack?.({ success: false });
           return;
@@ -175,6 +196,12 @@ export class RealtimeGateway
   @Interval(5_000)
   async disconnectRevokedSessions(): Promise<void> {
     await this.realtimeService.disconnectRevokedSessions();
+    if (this.server && shouldSamplePerformance(Number(process.env.PERFORMANCE_SAMPLE_RATE))) {
+      this.logger.log(JSON.stringify({
+        event: 'realtime_connections',
+        connections: this.server.sockets.size,
+      }));
+    }
   }
 
   private getSocketData(client: Socket): RealtimeSocketData {
@@ -201,25 +228,17 @@ export class RealtimeGateway
     ) {
       throw new BadRequestException('Board ID không hợp lệ.');
     }
-    return payload.boardId;
+    return payload.boardId.toLowerCase();
   }
 
   private async requireBoardAccess(
     userId: string,
-    boardId: string,
+    groupId: string,
   ): Promise<void> {
-    const board = await this.prisma.board.findUnique({
-      where: { id: boardId },
-      select: { id: true, groupId: true },
-    });
-    if (!board) {
-      throw new NotFoundException('Không tìm thấy board.');
-    }
-
     const membership = await this.prisma.membership.findUnique({
       where: {
         groupId_userId: {
-          groupId: board.groupId,
+          groupId,
           userId,
         },
       },

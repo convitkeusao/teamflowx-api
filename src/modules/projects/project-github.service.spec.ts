@@ -25,7 +25,8 @@ test('project setup verifies repos granted to both the app and the authorizing u
   t.mock.method(globalThis, 'fetch', async (url: string, request: RequestInit) => {
     const path = new URL(url).pathname;
     if (path === '/login/oauth/access_token') {
-      assert.match(String(request.body), /code_verifier=/);
+      assert.ok(request.body instanceof URLSearchParams);
+      assert.ok(request.body.has('code_verifier'));
       return Response.json({ access_token: 'test-token' });
     }
     if (path === '/user/installations') {
@@ -37,7 +38,8 @@ test('project setup verifies repos granted to both the app and the authorizing u
     }
     if (path === '/repos/team/repo/collaborators/octocat') {
       if (request.method === 'PUT') {
-        assert.deepEqual(JSON.parse(String(request.body)), { permission: 'pull' });
+        assert.ok(typeof request.body === 'string');
+        assert.deepEqual(JSON.parse(request.body), { permission: 'pull' });
         sentInvitations += 1;
         return Response.json({ id: 99 }, { status: 201 });
       }
