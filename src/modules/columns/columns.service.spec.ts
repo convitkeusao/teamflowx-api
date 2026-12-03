@@ -49,7 +49,7 @@ test('moving a divider preserves its ID and validates the destination task', asy
   const prisma = {
     $transaction: (work: (tx: typeof transaction) => unknown) => work(transaction),
   } as unknown as PrismaService;
-  const boards = { findOne: async () => undefined } as unknown as BoardsService;
+  const boards = { assertAccess: async () => undefined } as unknown as BoardsService;
   const service = new ColumnsService(prisma, boards);
 
   await assert.rejects(
@@ -240,6 +240,7 @@ function createFixture(options: FixtureOptions = {}) {
       return { id: boardId };
     },
   } as unknown as BoardsService;
+  boardsService.assertAccess = boardsService.findOne;
 
   return {
     service: new ColumnsService(prisma, boardsService),

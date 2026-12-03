@@ -137,6 +137,7 @@ function createFixture(options: FixtureOptions = {}) {
       return { id: boardId };
     },
   } as unknown as BoardsService;
+  boardsService.assertAccess = boardsService.findOne;
 
   return {
     service: new LabelsService(prisma, boardsService),

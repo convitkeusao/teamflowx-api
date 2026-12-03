@@ -430,6 +430,7 @@ function createFixture(options: FixtureOptions = {}) {
       return { id: requestedBoardId, groupId };
     },
   } as unknown as BoardsService;
+  boardsService.assertAccess = boardsService.findOne;
 
   return {
     service: new TasksService(

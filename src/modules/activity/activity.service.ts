@@ -67,7 +67,7 @@ export class ActivityService {
   }
 
   async findByBoard(userId: string, boardId: string, query: ListActivitiesDto) {
-    await this.boardsService.findOne(userId, boardId);
+    await this.boardsService.assertAccess(userId, boardId);
 
     if (query.taskId) {
       const task = await this.prisma.task.findFirst({
@@ -90,7 +90,7 @@ export class ActivityService {
 
   async findByTask(userId: string, taskId: string, query: ListActivitiesDto) {
     const boardId = await getTaskBoardId(this.prisma, taskId);
-    await this.boardsService.findOne(userId, boardId);
+    await this.boardsService.assertAccess(userId, boardId);
 
     const where: Prisma.BoardActivityWhereInput = {
       boardId,

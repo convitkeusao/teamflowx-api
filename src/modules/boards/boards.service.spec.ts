@@ -27,6 +27,7 @@ function createFixture(options: FixtureOptions = {}) {
   const createdData: Record<string, unknown>[] = [];
   const defaultColumnData: Record<string, unknown>[] = [];
   const findManyArgs: unknown[] = [];
+  const boardSelects: Record<string, unknown>[] = [];
   const updateData: unknown[] = [];
   const deleteWhere: unknown[] = [];
   const boardRecord = {
@@ -76,6 +77,7 @@ function createFixture(options: FixtureOptions = {}) {
         return [boardRecord];
       },
       findUnique: async ({ select }: { select: Record<string, unknown> }) => {
+        boardSelects.push(select);
         if (options.boardExists === false) {
           return null;
         }
@@ -104,6 +106,7 @@ function createFixture(options: FixtureOptions = {}) {
     defaultColumnData,
     transaction: transaction as unknown as Prisma.TransactionClient,
     findManyArgs,
+    boardSelects,
     updateData,
     deleteWhere,
     boardRecord,
@@ -293,4 +296,19 @@ test('board update can clear the description', async () => {
   await service.update(userId, boardId, { description: null });
 
   assert.deepEqual(updateData, [{ description: null }]);
+});
+
+test('permission checks fetch only board identity and preserve read, write and manage restrictions', async () => {
+  const viewer = createFixture({ role: GroupRole.VIEWER });
+  assert.deepEqual(await viewer.service.assertAccess(userId, boardId), { id: boardId, groupId });
+  assert.deepEqual(viewer.boardSelects, [{ id: true, groupId: true }]);
+  await assert.rejects(viewer.service.assertAccess(userId, boardId, 'write'), ForbiddenException);
+  await assert.rejects(viewer.service.assertAccess(userId, boardId, 'manage'), ForbiddenException);
+  const member = createFixture({ role: GroupRole.MEMBER });
+  await member.service.assertAccess(userId, boardId, 'write');
+  await assert.rejects(member.service.assertAccess(userId, boardId, 'manage'), ForbiddenException);
+  const owner = createFixture({ role: GroupRole.OWNER });
+  await owner.service.assertAccess(userId, boardId, 'manage');
+  await assert.rejects(createFixture({ isMember: false }).service.assertAccess(userId, boardId), ForbiddenException);
+  await assert.rejects(createFixture({ boardExists: false }).service.assertAccess(userId, boardId), NotFoundException);
 });
