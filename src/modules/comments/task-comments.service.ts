@@ -40,7 +40,7 @@ export class TaskCommentsService {
     dto: CreateTaskCommentDto,
   ) {
     const task = await getTaskContext(this.prisma, taskId, true);
-    await this.boardsService.findOne(userId, task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, task.column.boardId, 'write');
 
     const comment = await withActivityTransaction(this.prisma, async (tx, record) => {
       const comment = await tx.taskComment.create({
@@ -74,7 +74,7 @@ export class TaskCommentsService {
     pagination: ListTaskCommentsDto,
   ) {
     const boardId = await getTaskBoardId(this.prisma, taskId);
-    await this.boardsService.findOne(userId, boardId);
+    await this.boardsService.assertAccess(userId, boardId);
 
     const window = pageWindow(pagination.page, pagination.limit);
     const where = { taskId };
@@ -97,7 +97,7 @@ export class TaskCommentsService {
     dto: UpdateTaskCommentDto,
   ) {
     const comment = await this.getCommentContext(commentId);
-    await this.boardsService.findOne(userId, comment.task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, comment.task.column.boardId, 'write');
     if (comment.task.archivedAt) rejectArchivedWrite();
     if (comment.authorId !== userId) {
       throw new ForbiddenException(
@@ -131,7 +131,7 @@ export class TaskCommentsService {
 
   async removeComment(userId: string, commentId: string) {
     const comment = await this.getCommentContext(commentId);
-    await this.boardsService.findOne(userId, comment.task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, comment.task.column.boardId, 'write');
     if (comment.task.archivedAt) rejectArchivedWrite();
     if (comment.authorId !== userId) {
       throw new ForbiddenException('Bạn chỉ có thể xóa bình luận của mình.');

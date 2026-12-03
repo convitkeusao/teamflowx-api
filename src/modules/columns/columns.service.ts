@@ -43,7 +43,7 @@ export class ColumnsService {
   ) {}
 
   async create(userId: string, boardId: string, dto: CreateColumnDto) {
-    await this.boardsService.findOne(userId, boardId, 'write');
+    await this.boardsService.assertAccess(userId, boardId, 'write');
 
     const column = await withActivityTransaction(this.prisma, async (tx, record) => {
       const currentPosition = await tx.column.aggregate({
@@ -82,7 +82,7 @@ export class ColumnsService {
   }
 
   async findAll(userId: string, boardId: string) {
-    await this.boardsService.findOne(userId, boardId);
+    await this.boardsService.assertAccess(userId, boardId);
 
     return this.prisma.column.findMany({
       where: { boardId },
@@ -97,7 +97,7 @@ export class ColumnsService {
     columnId: string,
     dto: CreateColumnDividerDto,
   ) {
-    await this.boardsService.findOne(userId, boardId, 'write');
+    await this.boardsService.assertAccess(userId, boardId, 'write');
     const column = await this.prisma.column.findUnique({
       where: { id: columnId },
       select: { id: true, boardId: true },
@@ -142,7 +142,7 @@ export class ColumnsService {
     dividerId: string,
     { destinationColumnId, afterTaskId }: MoveColumnDividerDto,
   ) {
-    await this.boardsService.findOne(userId, boardId, 'write');
+    await this.boardsService.assertAccess(userId, boardId, 'write');
     const divider = await this.prisma.$transaction(async (tx) => {
       const destination = await tx.column.findFirst({
         where: { id: destinationColumnId, boardId },
@@ -181,7 +181,7 @@ export class ColumnsService {
     columnId: string,
     dividerId: string,
   ) {
-    await this.boardsService.findOne(userId, boardId, 'write');
+    await this.boardsService.assertAccess(userId, boardId, 'write');
     const column = await this.prisma.column.findUnique({
       where: { id: columnId },
       select: { id: true, boardId: true },
@@ -214,7 +214,7 @@ export class ColumnsService {
     if (boardId !== undefined && boardId !== column.boardId) {
       throw new NotFoundException('Không tìm thấy cột trên bảng này.');
     }
-    await this.boardsService.findOne(userId, column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, column.boardId, 'write');
 
     const nameChanged = dto.name !== undefined && dto.name !== column.name;
     const statusChanged = dto.status !== undefined && dto.status !== column.status;
@@ -271,7 +271,7 @@ export class ColumnsService {
     if (boardId !== undefined && boardId !== column.boardId) {
       throw new NotFoundException('Không tìm thấy cột trên bảng này.');
     }
-    await this.boardsService.findOne(userId, column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, column.boardId, 'write');
 
     const result = await withActivityTransaction(this.prisma, async (tx, record) => {
       await tx.$queryRaw`SELECT id FROM boards WHERE id = ${column.boardId}::uuid FOR UPDATE`;
@@ -335,7 +335,7 @@ export class ColumnsService {
   }
 
   async reorder(userId: string, boardId: string, dto: ReorderColumnsDto) {
-    await this.boardsService.findOne(userId, boardId, 'write');
+    await this.boardsService.assertAccess(userId, boardId, 'write');
 
     if (new Set(dto.columnIds).size !== dto.columnIds.length) {
       throw new BadRequestException(

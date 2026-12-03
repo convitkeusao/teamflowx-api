@@ -85,6 +85,13 @@ export class BoardsService {
     return board;
   }
 
+  /** Check permissions without fetching the board payload or its creator. */
+  async assertAccess(userId: string, boardId: string, access: 'read' | 'write' | 'manage' = 'read') {
+    const board = await this.getBoard(boardId);
+    await this.getGroupAccess(userId, board.groupId, access);
+    return board;
+  }
+
   async update(userId: string, boardId: string, dto: UpdateBoardDto) {
     if (Object.keys(dto).length === 0) {
       throw new BadRequestException('Cần cung cấp tên hoặc mô tả board.');

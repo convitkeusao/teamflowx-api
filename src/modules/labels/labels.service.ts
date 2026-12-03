@@ -32,7 +32,7 @@ export class LabelsService {
   ) {}
 
   async create(userId: string, boardId: string, dto: CreateBoardLabelDto) {
-    await this.boardsService.findOne(userId, boardId, 'write');
+    await this.boardsService.assertAccess(userId, boardId, 'write');
 
     try {
       const label = await withActivityTransaction(this.prisma, async (tx, record) => {
@@ -72,7 +72,7 @@ export class LabelsService {
   }
 
   async findAll(userId: string, boardId: string) {
-    await this.boardsService.findOne(userId, boardId);
+    await this.boardsService.assertAccess(userId, boardId);
 
     return this.prisma.boardLabel.findMany({
       where: { boardId },
@@ -87,7 +87,7 @@ export class LabelsService {
     }
 
     const label = await this.getLabel(labelId);
-    await this.boardsService.findOne(userId, label.boardId, 'write');
+    await this.boardsService.assertAccess(userId, label.boardId, 'write');
 
     const data: Prisma.BoardLabelUpdateManyMutationInput = {};
     const name = dto.name?.trim() ?? label.name;
@@ -167,7 +167,7 @@ export class LabelsService {
 
   async remove(userId: string, labelId: string) {
     const label = await this.getLabel(labelId);
-    await this.boardsService.findOne(userId, label.boardId, 'write');
+    await this.boardsService.assertAccess(userId, label.boardId, 'write');
 
     const result = await withActivityTransaction(this.prisma, async (tx, record) => {
       record({

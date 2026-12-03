@@ -34,7 +34,7 @@ export class TaskChecklistsService {
     dto: CreateChecklistItemDto,
   ) {
     const task = await getTaskContext(this.prisma, taskId, true);
-    await this.boardsService.findOne(userId, task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, task.column.boardId, 'write');
 
     const item = await withActivityTransaction(this.prisma, async (tx, record) => {
       const currentTask = await tx.task.findUnique({
@@ -84,7 +84,7 @@ export class TaskChecklistsService {
 
   async findChecklistItems(userId: string, taskId: string) {
     const boardId = await getTaskBoardId(this.prisma, taskId);
-    await this.boardsService.findOne(userId, boardId);
+    await this.boardsService.assertAccess(userId, boardId);
 
     const items = await this.prisma.taskChecklistItem.findMany({
       where: { taskId },
@@ -107,7 +107,7 @@ export class TaskChecklistsService {
     }
 
     const item = await this.getChecklistItemContext(itemId);
-    await this.boardsService.findOne(userId, item.task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, item.task.column.boardId, 'write');
     if (item.task.archivedAt) rejectArchivedWrite();
 
     const data: Prisma.TaskChecklistItemUpdateManyMutationInput = {};
@@ -188,7 +188,7 @@ export class TaskChecklistsService {
 
   async removeChecklistItem(userId: string, itemId: string) {
     const item = await this.getChecklistItemContext(itemId);
-    await this.boardsService.findOne(userId, item.task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, item.task.column.boardId, 'write');
     if (item.task.archivedAt) rejectArchivedWrite();
 
     const result = await withActivityTransaction(this.prisma, async (tx, record) => {
@@ -248,7 +248,7 @@ export class TaskChecklistsService {
     }
 
     const task = await getTaskContext(this.prisma, taskId, true);
-    await this.boardsService.findOne(userId, task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, task.column.boardId, 'write');
 
     const reordered = await withActivityTransaction(this.prisma, async (tx, record) => {
       const currentTask = await tx.task.findUnique({

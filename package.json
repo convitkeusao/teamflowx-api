@@ -17,6 +17,8 @@
     "start:prod": "node dist/main.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsc -p tsconfig.json && node --test \"dist/src/**/*.spec.js\"",
+    "test:api": "node --test test/api/api.test.mjs",
+    "test:api:timing": "node test/api/health-timing.mjs",
     "test:boards": "tsx --test src/modules/boards/boards.service.spec.ts",
     "test:columns": "tsx --test src/modules/columns/columns.service.spec.ts",
     "test:projects": "tsx --test src/modules/projects/projects.service.spec.ts",
@@ -52,6 +54,8 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.4.3",
+    "@electric-sql/pglite-socket": "0.1.3",
     "@nestjs/cli": "^12.0.13",
     "@nestjs/mau": "^0.2.6",
     "@nestjs/schematics": "^12.0.13",
@@ -70,7 +74,8 @@
     "prisma": "^7.10.1",
     "source-map-support": "^0.5.21",
     "tsx": "^4.23.15",
-    "typescript": "^6.0.2"
+    "typescript": "^6.0.2",
+    "ws": "^8.21.3"
   },
   "engines": {
     "node": "^24.15.0 || >=26.0.0"

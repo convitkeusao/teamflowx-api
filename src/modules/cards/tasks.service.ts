@@ -63,7 +63,7 @@ export class TasksService {
   ) {
     const groupId = access?.boardId === boardId && access.userId === userId
       ? access.groupId
-      : (await measurePerformance('task_board_access', () => this.boardsService.findOne(userId, boardId, 'write'))).groupId;
+      : (await measurePerformance('task_board_access', () => this.boardsService.assertAccess(userId, boardId, 'write'))).groupId;
     const column = await measurePerformance('task_column', () => this.prisma.column.findUnique({
       where: { id: dto.columnId },
       select: { id: true, boardId: true },
@@ -141,7 +141,7 @@ export class TasksService {
     query: ListBoardTasksDto = new ListBoardTasksDto(),
   ) {
     const window = pageWindow(query.page, query.limit);
-    const board = await this.boardsService.findOne(userId, boardId);
+    const board = await this.boardsService.assertAccess(userId, boardId);
     const conditions: Prisma.TaskWhereInput[] = [
       { column: { is: { boardId } } },
       { archivedAt: null },
@@ -282,7 +282,7 @@ export class TasksService {
 
   async findArchivedByBoard(userId: string, boardId: string, { page, limit, search }: ListArchivedTasksDto) {
     const window = pageWindow(page, limit);
-    await this.boardsService.findOne(userId, boardId);
+    await this.boardsService.assertAccess(userId, boardId);
     const query = search?.trim();
     const reference = query?.match(/^r\s*-?\s*(\d+)$/i);
     const number = reference ? Number(reference[1]) : 0;
@@ -314,7 +314,7 @@ export class TasksService {
 
   async findGitHubPullRequest(userId: string, taskId: string) {
     const task = await getTaskContext(this.prisma, taskId);
-    await this.boardsService.findOne(userId, task.column.boardId);
+    await this.boardsService.assertAccess(userId, task.column.boardId);
     return task.githubPullRequestUrl ? readGitHubPullRequest(task.githubPullRequestUrl) : null;
   }
 
@@ -327,7 +327,7 @@ export class TasksService {
       throw new NotFoundException('Không tìm thấy task.');
     }
 
-    await this.boardsService.findOne(userId, task.column.boardId);
+    await this.boardsService.assertAccess(userId, task.column.boardId);
     const { cover, ...detail } = task;
     return {
       ...toTaskResponse(detail),
@@ -339,7 +339,7 @@ export class TasksService {
   async setCover(userId: string, taskId: string, cover: string | null, thumbnail?: string) {
     const task = await getTaskContext(this.prisma, taskId, true);
     const { boardId } = task.column;
-    await this.boardsService.findOne(userId, boardId, 'write');
+    await this.boardsService.assertAccess(userId, boardId, 'write');
 
     await withActivityTransaction(this.prisma, async (tx, record) => {
       const updated = await tx.task.updateMany({
@@ -392,7 +392,7 @@ export class TasksService {
     }
 
     const task = await getTaskContext(this.prisma, taskId, true);
-    const board = await this.boardsService.findOne(userId, task.column.boardId, dto.reviewAction ? 'manage' : 'write');
+    const board = await this.boardsService.assertAccess(userId, task.column.boardId, dto.reviewAction ? 'manage' : 'write');
     if (dto.reviewAction) {
       if (dto.isCompleted !== undefined) {
         throw new BadRequestException('Hãy gửi quyết định duyệt riêng.');
@@ -562,7 +562,7 @@ export class TasksService {
 
   async move(userId: string, taskId: string, dto: MoveTaskDto) {
     const taskContext = await getTaskContext(this.prisma, taskId, true);
-    await this.boardsService.findOne(userId, taskContext.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, taskContext.column.boardId, 'write');
 
     const { movedTask, fromColumnId, oldPosition } = await withActivityTransaction(this.prisma, async (tx, record) => {
       const destinationColumn = await tx.column.findUnique({
@@ -710,7 +710,7 @@ export class TasksService {
     }
 
     const task = await getTaskContext(this.prisma, taskId, true);
-    await this.boardsService.findOne(userId, task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, task.column.boardId, 'write');
     let addedLabels: Array<{ id: string; name: string }> = [];
     let removedLabels: Array<{ labelId: string; label: { name: string } }> = [];
 
@@ -830,7 +830,7 @@ export class TasksService {
 
   async removeLabel(userId: string, taskId: string, labelId: string) {
     const task = await getTaskContext(this.prisma, taskId, true);
-    await this.boardsService.findOne(userId, task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, task.column.boardId, 'write');
 
     const label = await this.prisma.boardLabel.findUnique({
       where: { id: labelId },
@@ -910,7 +910,7 @@ export class TasksService {
 
   async setArchived(userId: string, taskId: string, archive: boolean) {
     const task = await getTaskContext(this.prisma, taskId);
-    await this.boardsService.findOne(userId, task.column.boardId, 'write');
+    await this.boardsService.assertAccess(userId, task.column.boardId, 'write');
     if (Boolean(task.archivedAt) === archive) return { archivedAt: task.archivedAt };
 
     const archivedAt = archive ? new Date() : null;
@@ -943,7 +943,7 @@ export class TasksService {
 
   async remove(userId: string, taskId: string) {
     const task = await getTaskContext(this.prisma, taskId);
-    await this.boardsService.findOne(userId, task.column.boardId, 'manage');
+    await this.boardsService.assertAccess(userId, task.column.boardId, 'manage');
     if (!task.archivedAt) throw new ConflictException('Hãy lưu trữ task trước khi xóa vĩnh viễn.');
 
     const result = await withActivityTransaction(this.prisma, async (tx, record) => {
