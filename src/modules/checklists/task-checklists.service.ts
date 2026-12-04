@@ -264,10 +264,12 @@ export class TaskChecklistsService {
         orderBy: [{ position: 'asc' }, { id: 'asc' }],
         select: { id: true, position: true },
       });
-      const currentIds = new Set(currentItems.map(({ id }) => id));
+      const positionsById = new Map(
+        currentItems.map(({ id, position }) => [id, position]),
+      );
       if (
-        dto.itemIds.length !== currentIds.size ||
-        dto.itemIds.some((id) => !currentIds.has(id))
+        dto.itemIds.length !== positionsById.size ||
+        dto.itemIds.some((id) => !positionsById.has(id))
       ) {
         throw new BadRequestException(
           'Danh sách phải chứa đầy đủ checklist item thuộc task này.',
@@ -279,8 +281,7 @@ export class TaskChecklistsService {
       );
       if (orderChanged) {
         for (const [position, id] of dto.itemIds.entries()) {
-          const current = currentItems.find((item) => item.id === id);
-          if (current?.position !== position) {
+          if (positionsById.get(id) !== position) {
             const updated = await tx.taskChecklistItem.updateMany({
               where: { id, taskId },
               data: { position },

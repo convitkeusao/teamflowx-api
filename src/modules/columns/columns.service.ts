@@ -355,21 +355,18 @@ export class ColumnsService {
         orderBy: [{ position: 'asc' }, { id: 'asc' }],
         select: { id: true, name: true, position: true },
       });
-      const currentIds = new Set(columns.map(({ id }) => id));
+      const columnsById = new Map(columns.map((column) => [column.id, column]));
       if (
-        dto.columnIds.length !== currentIds.size ||
-        dto.columnIds.some((id) => !currentIds.has(id))
+        dto.columnIds.length !== columnsById.size ||
+        dto.columnIds.some((id) => !columnsById.has(id))
       ) {
         throw new BadRequestException(
           'Danh sách phải chứa đầy đủ column thuộc board này và không được chứa column khác.',
         );
       }
 
-      const currentPositions = new Map(
-        columns.map(({ id, position }) => [id, position]),
-      );
       for (const [position, id] of dto.columnIds.entries()) {
-        if (currentPositions.get(id) !== position) {
+        if (columnsById.get(id)?.position !== position) {
           const updated = await tx.column.updateMany({
             where: { id, boardId },
             data: { position },
@@ -381,7 +378,7 @@ export class ColumnsService {
       }
 
       for (const [newPosition, id] of dto.columnIds.entries()) {
-        const column = columns.find((item) => item.id === id);
+        const column = columnsById.get(id);
         if (column && column.position !== newPosition) {
           record({
             boardId,
