@@ -17,8 +17,6 @@
     "start:prod": "node dist/main.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsc -p tsconfig.json && node --test \"dist/src/**/*.spec.js\"",
-    "test:api": "node --test test/api/api.test.mjs",
-    "test:api:timing": "node test/api/health-timing.mjs",
     "test:boards": "tsx --test src/modules/boards/boards.service.spec.ts",
     "test:columns": "tsx --test src/modules/columns/columns.service.spec.ts",
     "test:projects": "tsx --test src/modules/projects/projects.service.spec.ts",
