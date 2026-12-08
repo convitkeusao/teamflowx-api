@@ -1,14 +1,14 @@
 import {
   ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client.js';
+import { ThrottlerException } from '@nestjs/throttler';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { isPrismaError } from '../../prisma/prisma-error.js';
 import { EmailOtpIssuerService } from '../auth/email-otp/email-otp-issuer.service.js';
 import { EmailOtpService } from '../auth/email-otp/email-otp.service.js';
 import { DELETION_OTP_TTL_MS } from '../auth/email-otp/email-otp.constants.js';
@@ -69,10 +69,7 @@ export class UsersService {
     if (
       !(await this.otpIssuer.requestDeletionOtp(account.email, ip, user.sid))
     ) {
-      throw new HttpException(
-        'Bạn đã yêu cầu quá nhiều mã. Vui lòng thử lại sau.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      throw new ThrottlerException('Bạn đã yêu cầu quá nhiều mã. Vui lòng thử lại sau.');
     }
     return {
       expiresIn: DELETION_OTP_TTL_MS / 1000,
@@ -128,11 +125,9 @@ export class UsersService {
       if (!confirmed)
         throw new UnauthorizedException('Mã xác thực hai bước không đúng.');
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        if (error.code === 'P2003') throw this.groupsRemaining();
-        if (error.code === 'P2025') {
-          throw new NotFoundException('Không tìm thấy người dùng.');
-        }
+      if (isPrismaError(error, 'P2003')) throw this.groupsRemaining();
+      if (isPrismaError(error, 'P2025')) {
+        throw new NotFoundException('Không tìm thấy người dùng.', { cause: error });
       }
       throw error;
     }

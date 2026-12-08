@@ -9,14 +9,14 @@ import {
 } from '@nestjs/common';
 import { ActivityAction, Prisma, TaskPriority } from '../../generated/prisma/client.js';
 import { defer, firstValueFrom } from 'rxjs';
-import { ActivityInterceptor } from '../../common/interceptors/activity-log.interceptor.js';
+import { ActivityInterceptor } from '../activity/activity-log.interceptor.js';
 import { activityWriter } from '../activity/activity-transaction.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { TasksService } from './tasks.service.js';
-import { TaskCommentsService } from '../comments/task-comments.service.js';
-import { TaskChecklistsService } from '../checklists/task-checklists.service.js';
-import { TaskDashboardService } from '../dashboard/task-dashboard.service.js';
+import { TaskCommentsService } from './comments/task-comments.service.js';
+import { TaskChecklistsService } from './checklists/task-checklists.service.js';
+import { TaskDashboardService } from './dashboard/task-dashboard.service.js';
 import type { TaskPositionChange } from './task-order.js';
 import { parseGitHubPullRequest, readGitHubPullRequest } from './github-pull-request.js';
 

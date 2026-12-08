@@ -7,6 +7,7 @@ import {
 import { Prisma } from '../../generated/prisma/client.js';
 import { canManageProject, canWriteProject } from '../projects/project-permissions.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { isPrismaError } from '../../prisma/prisma-error.js';
 import { UpdateBoardDto } from './dto/update-board.dto.js';
 import type { KanbanTemplate } from '../../common/types/api-contracts.js';
 import { kanbanTemplates } from './kanban-templates.js';
@@ -118,7 +119,7 @@ export class BoardsService {
         select: boardSelect,
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      if (isPrismaError(error, 'P2025')) {
         throw new NotFoundException('Không tìm thấy board.');
       }
       throw error;

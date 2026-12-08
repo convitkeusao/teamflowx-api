@@ -5,9 +5,9 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
-import type { AuthenticatedUser } from '../../modules/auth/strategies/jwt.strategy.js';
+import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy.js';
 import { ActivityAction } from '../../generated/prisma/client.js';
-import { activityWriter } from '../../modules/activity/activity-transaction.js';
+import { activityWriter } from './activity-transaction.js';
 
 @Injectable()
 export class ActivityInterceptor implements NestInterceptor {

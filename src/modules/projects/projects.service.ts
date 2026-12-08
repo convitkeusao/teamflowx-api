@@ -16,6 +16,7 @@ import { GroupRole, Prisma } from '../../generated/prisma/client.js';
 import { resolveFrontendUrl } from '../../config/frontend-url.js';
 import { SecretCipher } from '../../common/crypto/secret-cipher.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { isPrismaError } from '../../prisma/prisma-error.js';
 import type { CreateProjectDto } from './dto/create-project.dto.js';
 import type { CreateProjectTagDto } from './dto/create-project-tag.dto.js';
 import type { UpdateProjectDto } from './dto/update-project.dto.js';
@@ -146,7 +147,7 @@ export class ProjectsService {
       });
       return { ...tag, memberCount: 0 };
     } catch (error) {
-      if (this.isUniqueConstraintError(error)) throw new ConflictException('Tên nhãn đã tồn tại.');
+      if (isPrismaError(error, 'P2002')) throw new ConflictException('Tên nhãn đã tồn tại.', { cause: error });
       throw error;
     }
   }
@@ -194,7 +195,7 @@ export class ProjectsService {
           },
         });
       } catch (error) {
-        if (this.isUniqueConstraintError(error)) {
+        if (isPrismaError(error, 'P2002')) {
           throw new ConflictException('Tag đã được gán cho thành viên này.');
         }
         throw error;
@@ -475,7 +476,7 @@ export class ProjectsService {
         return id;
       });
     } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
+      if (isPrismaError(error, 'P2002')) {
         throw new ConflictException('Lời mời đang chờ phản hồi.');
       }
       throw error;
@@ -655,7 +656,7 @@ export class ProjectsService {
         };
       });
     } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
+      if (isPrismaError(error, 'P2002')) {
         throw new ConflictException('Bạn đã là thành viên của project.');
       }
       throw error;
@@ -769,12 +770,5 @@ export class ProjectsService {
 
   private hashInvitationToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
-  }
-
-  private isUniqueConstraintError(error: unknown): boolean {
-    return (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === 'P2002'
-    );
   }
 }

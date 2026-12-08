@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '../../generated/prisma/client.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
-import { taskSelect, toTaskResponse } from '../cards/task-record.js';
-import type { ListMyTasksDto } from '../cards/dto/list-my-tasks.dto.js';
-import { pageResponse, pageWindow } from '../../common/http/pagination.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
+import { PrismaService } from '../../../prisma/prisma.service.js';
+import { taskSelect, toTaskResponse } from '../task-record.js';
+import type { ListMyTasksDto } from './dto/list-my-tasks.dto.js';
+import { pageResponse, pageWindow } from '../../../common/http/pagination.js';
 
 @Injectable()
 export class TaskDashboardService {

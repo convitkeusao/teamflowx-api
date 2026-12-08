@@ -1,4 +1,25 @@
 import { BadGatewayException, BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { isRecord, readUpstreamJson } from '../../common/http/upstream-json.js';
+
+interface PullRequest {
+  title: string;
+  state: 'open' | 'closed';
+  merged?: boolean;
+  draft?: boolean;
+  updated_at?: string | null;
+}
+
+function isPullRequest(value: unknown): value is PullRequest {
+  if (!isRecord(value)) return false;
+  const { title, state, merged, draft, updated_at } = value;
+  return (
+    typeof title === 'string' &&
+    (state === 'open' || state === 'closed') &&
+    (merged === undefined || typeof merged === 'boolean') &&
+    (draft === undefined || typeof draft === 'boolean') &&
+    (updated_at == null || typeof updated_at === 'string')
+  );
+}
 
 export function parseGitHubPullRequest(value: string) {
   const match = /^https:\/\/github\.com\/([a-z\d-]{1,39})\/([a-z\d_.-]{1,100})\/pull\/([1-9]\d{0,11})\/?$/i.exec(value.trim());
@@ -18,8 +39,8 @@ export async function readGitHubPullRequest(url: string) {
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     });
-  } catch {
-    throw new BadGatewayException('Không kết nối được GitHub. Hãy thử lại.');
+  } catch (cause) {
+    throw new BadGatewayException('Không kết nối được GitHub. Hãy thử lại.', { cause });
   }
   if (response.status === 404) {
     throw new NotFoundException('GitHub không tìm thấy PR công khai. Hãy kiểm tra liên kết hoặc mở PR trên GitHub.');
@@ -29,10 +50,7 @@ export async function readGitHubPullRequest(url: string) {
   }
   if (!response.ok) throw new BadGatewayException('Không lấy được trạng thái PR từ GitHub.');
 
-  const pull = await response.json().catch(() => null) as { title?: string; merged?: boolean; draft?: boolean; state?: string; updated_at?: string } | null;
-  if (!pull || typeof pull.title !== 'string' || !['open', 'closed'].includes(pull.state ?? '')) {
-    throw new BadGatewayException('GitHub trả về dữ liệu PR không hợp lệ.');
-  }
+  const pull = await readUpstreamJson(response, isPullRequest, 'GitHub trả về dữ liệu PR không hợp lệ.');
   return {
     number,
     title: pull.title,

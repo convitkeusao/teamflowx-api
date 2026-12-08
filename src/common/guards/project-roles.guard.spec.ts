@@ -11,20 +11,18 @@ import {
   GroupRole,
   type Prisma,
 } from '../../generated/prisma/client.js';
-import { ActivityInterceptor } from '../interceptors/activity-log.interceptor.js';
+import { ActivityInterceptor } from '../../modules/activity/activity-log.interceptor.js';
 import { withActivityTransaction } from '../../modules/activity/activity-transaction.js';
 import { ProjectActivitiesController } from '../../modules/activity/activities.controller.js';
 import { ActivityService } from '../../modules/activity/activity.service.js';
 import { BoardsService } from '../../modules/boards/boards.service.js';
-import {
-  BoardTasksController,
-  TasksController,
-} from '../../modules/cards/tasks.controller.js';
-import { TasksService } from '../../modules/cards/tasks.service.js';
+import { BoardTasksController } from '../../modules/tasks/board-tasks.controller.js';
+import { TasksController } from '../../modules/tasks/tasks.controller.js';
+import { TasksService } from '../../modules/tasks/tasks.service.js';
 import { ProjectsController } from '../../modules/projects/projects.controller.js';
 import { ProjectsService } from '../../modules/projects/projects.service.js';
 import { requestPerformance } from '../http/request-performance.js';
-import { ServerTimingInterceptor } from '../interceptors/server-timing.interceptor.js';
+import { ServerTimingInterceptor } from '../http/server-timing.interceptor.js';
 
 test('the same user can write in a Member project and only read in a Viewer project', async (t) => {
   const memberProject = '00000000-0000-4000-8000-000000000001';

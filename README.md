@@ -66,3 +66,42 @@ Mở `http://localhost:3000/health/ready`. API trả về `{"status":"ok"}` khi 
 npm run build
 npm start
 ```
+
+## 4. Cấu trúc mã nguồn và xử lý lỗi
+
+```text
+src/
+├── common/
+│   └── http/
+│       ├── errors/http-exception.filter.ts
+│       ├── http-api.module.ts
+│       ├── pagination.ts
+│       └── upstream-json.ts
+├── modules/
+│   ├── activity/
+│   ├── auth/
+│   ├── boards/
+│   ├── columns/
+│   ├── health/
+│   ├── labels/
+│   ├── projects/
+│   ├── realtime/
+│   ├── tasks/
+│   │   ├── checklists/
+│   │   ├── comments/
+│   │   ├── dashboard/
+│   │   ├── dto/
+│   │   ├── board-tasks.controller.ts
+│   │   ├── tasks.controller.ts
+│   │   ├── tasks.module.ts
+│   │   └── tasks.service.ts
+│   └── users/
+└── prisma/
+    ├── prisma-error.ts
+    └── prisma.service.ts
+```
+
+- HTTP dùng exception của NestJS ngay tại nơi phát hiện lỗi. `ValidationPipe` kiểm tra DTO, còn `HttpExceptionFilter` nhận exception và trả `statusCode`, `error`, `message`, cùng `code` hoặc `details` khi có. Lỗi ngoài dự kiến được ghi log ở server và trả thông báo 500 chung.
+- Lỗi Prisma đã biết được kiểm tra theo mã và ánh xạ sang exception phù hợp với từng thao tác. Ví dụ, cập nhật board đã bị xóa trả `NotFoundException`, còn tạo nhãn trùng trả `ConflictException`.
+- Gateway ném `WsException`. Filter trả `{ success: false, message }` qua acknowledgement khi client gửi callback, hoặc phát sự kiện `exception`.
+- `PaginatedResponse<T>` giữ kiểu của từng phần tử trong danh sách. `readUpstreamJson<T>` suy ra kiểu từ hàm kiểm tra payload và ném `BadGatewayException` nếu dịch vụ bên ngoài gửi dữ liệu sai cấu trúc.

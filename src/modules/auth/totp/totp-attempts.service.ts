@@ -1,5 +1,6 @@
 import { MAX_FAILED_ATTEMPTS, LOCK_MS } from './totp.constants.js';
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { ThrottlerException } from '@nestjs/throttler';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 
@@ -39,9 +40,8 @@ export class TotpAttemptsService {
           security?.totpLockedUntil &&
           security.totpLockedUntil > new Date()
         ) {
-          throw new HttpException(
+          throw new ThrottlerException(
             'Thử sai quá nhiều lần. Vui lòng thử lại sau ít phút.',
-            HttpStatus.TOO_MANY_REQUESTS,
           );
         }
 

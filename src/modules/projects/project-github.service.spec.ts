@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SecretCipher } from '../../common/crypto/secret-cipher.service.js';
 import { ProjectGitHubService } from './project-github.service.js';
@@ -20,6 +20,7 @@ test('project setup verifies repos granted to both the app and the authorizing u
   assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256');
 
   let revoked = false;
+  let invalidRepository = false;
   let existingAccess = false;
   let sentInvitations = 0;
   t.mock.method(globalThis, 'fetch', async (url: string, request: RequestInit) => {
@@ -46,6 +47,7 @@ test('project setup verifies repos granted to both the app and the authorizing u
       return new Response(null, { status: existingAccess ? 204 : 404 });
     }
     assert.equal(path, '/user/installations/1/repositories');
+    if (invalidRepository) return Response.json({ repositories: [{ id: 42, full_name: 'team/repo' }] });
     return Response.json({ repositories: revoked ? [] : [
       { id: 42, full_name: 'team/repo', private: true, archived: false, disabled: false, owner: { type: 'Organization' } },
       { id: 43, full_name: 'team/old', private: true, archived: true, disabled: false },
@@ -66,4 +68,6 @@ test('project setup verifies repos granted to both the app and the authorizing u
   assert.equal(sentInvitations, 1);
   revoked = true;
   await assert.rejects(service.verifyRepository('creator', ticket, '1', '42'), ForbiddenException);
+  invalidRepository = true;
+  await assert.rejects(service.repositories('creator', ticket), BadGatewayException);
 });

@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { ListBoardTasksDto } from '../../modules/cards/dto/list-board-tasks.dto.js';
-import { ListMyTasksDto } from '../../modules/cards/dto/list-my-tasks.dto.js';
+import { ListBoardTasksDto } from '../../modules/tasks/dto/list-board-tasks.dto.js';
+import { ListMyTasksDto } from '../../modules/tasks/dashboard/dto/list-my-tasks.dto.js';
 import { pageWindow, readPage } from './pagination.js';
 
 test('pagination DTOs retain endpoint defaults and limits', () => {

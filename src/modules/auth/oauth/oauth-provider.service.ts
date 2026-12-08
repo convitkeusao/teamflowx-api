@@ -1,33 +1,15 @@
 import {
+  BadGatewayException,
   Injectable,
   Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { readUpstreamJson } from '../../../common/http/upstream-json.js';
 import { normalizeEmail } from '../email-otp/email-otp-code.js';
+import { isAccessToken, isGitHubEmailList, isGitHubUserInfo, isGoogleUserInfo } from './oauth-response.js';
 import type { OAuthProfile, OAuthProvider } from './oauth.types.js';
-
-interface GoogleUserInfo {
-  sub?: string;
-  email?: string;
-  email_verified?: boolean;
-  name?: string;
-  picture?: string;
-}
-
-interface GitHubUserInfo {
-  id?: number;
-  login?: string;
-  name?: string | null;
-  avatar_url?: string;
-}
-
-interface GitHubEmail {
-  email?: string;
-  primary?: boolean;
-  verified?: boolean;
-}
 
 @Injectable()
 export class OAuthProviderService {
@@ -72,7 +54,7 @@ export class OAuthProviderService {
     if (provider === 'google') return this.getGoogleProfile(code);
 
     const config = this.getProviderConfig('github');
-    const tokenResponse = await this.fetchJson<{ access_token?: string }>(
+    const tokenResponse = await this.fetchJson(
       'https://github.com/login/oauth/access_token',
       {
         method: 'POST',
@@ -87,6 +69,7 @@ export class OAuthProviderService {
           redirect_uri: config.redirectUri,
         }),
       },
+      isAccessToken,
     );
     if (!tokenResponse.access_token) {
       this.logger.warn('GitHub token exchange did not return an access token.');
@@ -100,12 +83,8 @@ export class OAuthProviderService {
       'user-agent': 'TeamflowX',
     };
     const [user, emails] = await Promise.all([
-      this.fetchJson<GitHubUserInfo>('https://api.github.com/user', {
-        headers,
-      }),
-      this.fetchJson<GitHubEmail[]>('https://api.github.com/user/emails', {
-        headers,
-      }),
+      this.fetchJson('https://api.github.com/user', { headers }, isGitHubUserInfo),
+      this.fetchJson('https://api.github.com/user/emails', { headers }, isGitHubEmailList),
     ]);
     const email = emails.find((item) => item.primary && item.verified)?.email;
     if (!user.id || !email) {
@@ -128,7 +107,7 @@ export class OAuthProviderService {
 
   private async getGoogleProfile(code: string): Promise<OAuthProfile> {
     const { clientId, clientSecret, redirectUri } = this.getProviderConfig('google');
-    const token = await this.fetchJson<{ access_token?: string }>(
+    const token = await this.fetchJson(
       'https://oauth2.googleapis.com/token',
       {
         method: 'POST',
@@ -140,12 +119,14 @@ export class OAuthProviderService {
           grant_type: 'authorization_code',
         }),
       },
+      isAccessToken,
     );
     if (!token.access_token) throw new UnauthorizedException();
 
-    const user = await this.fetchJson<GoogleUserInfo>(
+    const user = await this.fetchJson(
       'https://openidconnect.googleapis.com/v1/userinfo',
       { headers: { authorization: `Bearer ${token.access_token}` } },
+      isGoogleUserInfo,
     );
     const email = normalizeEmail(user.email ?? '');
     if (!user.sub || !email || user.email_verified !== true) {
@@ -161,16 +142,25 @@ export class OAuthProviderService {
     };
   }
 
-  private async fetchJson<T>(url: string, init: RequestInit): Promise<T> {
+  private async fetchJson<T>(
+    url: string,
+    init: RequestInit,
+    isPayload: (value: unknown) => value is T,
+  ): Promise<T> {
     const timeout = AbortSignal.timeout(8_000);
     const response = await fetch(url, {
       ...init,
       signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+    }).catch((cause: unknown) => {
+      throw new BadGatewayException('Could not connect to the OAuth provider.', { cause });
     });
     if (!response.ok) {
       this.logger.warn(`OAuth provider response from ${new URL(url).hostname}: HTTP ${response.status}.`);
+      if (response.status === 429 || response.status >= 500) {
+        throw new BadGatewayException('OAuth provider is temporarily unavailable.');
+      }
       throw new UnauthorizedException('OAuth provider rejected the request.');
     }
-    return (await response.json()) as T;
+    return readUpstreamJson(response, isPayload, 'OAuth provider returned invalid data.');
   }
 }

@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
+import { isPrismaError } from '../../../prisma/prisma-error.js';
 import { enqueueWelcomeEmail } from '../../../common/mail/mail-outbox.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { OAuthLinkRequiredException } from './oauth-link-required.exception.js';
@@ -112,18 +113,9 @@ export class OAuthIdentityService {
           return complete(user.id, tx);
         });
       } catch (error) {
-        if (!this.isUniqueConstraintError(error) || attempt === 1) throw error;
+        if (!isPrismaError(error, 'P2002') || attempt === 1) throw error;
       }
     }
     throw new UnauthorizedException('OAuth sign-in could not be completed.');
-  }
-
-  private isUniqueConstraintError(error: unknown): boolean {
-    return (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      error.code === 'P2002'
-    );
   }
 }

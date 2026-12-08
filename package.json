@@ -22,7 +22,7 @@
     "test:projects": "tsx --test src/modules/projects/projects.service.spec.ts",
     "test:project-access": "tsc -p tsconfig.json && node --test dist/src/common/guards/project-roles.guard.spec.js",
     "test:groups": "npm run test:projects",
-    "test:tasks": "tsx --test src/modules/cards/tasks.service.spec.ts",
+    "test:tasks": "tsx --test src/modules/tasks/tasks.service.spec.ts",
     "lint": "oxlint --type-aware src/"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 import { Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
 import type { Response } from 'express';
 import { tap } from 'rxjs';
-import { appendPerformanceTiming } from '../http/request-performance.js';
+import { appendPerformanceTiming } from './request-performance.js';
 
 @Injectable()
 export class ServerTimingInterceptor implements NestInterceptor {

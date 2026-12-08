@@ -1,15 +1,15 @@
 import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { pageWindow, readPage } from '../../common/http/pagination.js';
-import { ActivityAction, type Prisma } from '../../generated/prisma/client.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
-import { BoardsService } from '../boards/boards.service.js';
-import { withActivityTransaction } from '../activity/activity-transaction.js';
-import { RealtimeService } from '../realtime/realtime.service.js';
-import { REALTIME_EVENTS } from '../realtime/realtime.constants.js';
-import { getTaskBoardId, getTaskContext, rejectArchivedWrite } from '../cards/task-access.js';
-import type { CreateTaskCommentDto } from '../cards/dto/create-task-comment.dto.js';
-import type { ListTaskCommentsDto } from '../cards/dto/list-task-comments.dto.js';
-import type { UpdateTaskCommentDto } from '../cards/dto/update-task-comment.dto.js';
+import { pageWindow, readPage } from '../../../common/http/pagination.js';
+import { ActivityAction, type Prisma } from '../../../generated/prisma/client.js';
+import { PrismaService } from '../../../prisma/prisma.service.js';
+import { BoardsService } from '../../boards/boards.service.js';
+import { withActivityTransaction } from '../../activity/activity-transaction.js';
+import { RealtimeService } from '../../realtime/realtime.service.js';
+import { REALTIME_EVENTS } from '../../realtime/realtime.constants.js';
+import { getTaskBoardId, getTaskContext, rejectArchivedWrite } from '../task-access.js';
+import type { CreateTaskCommentDto } from './dto/create-task-comment.dto.js';
+import type { ListTaskCommentsDto } from './dto/list-task-comments.dto.js';
+import type { UpdateTaskCommentDto } from './dto/update-task-comment.dto.js';
 
 const taskCommentSelect = {
   id: true,

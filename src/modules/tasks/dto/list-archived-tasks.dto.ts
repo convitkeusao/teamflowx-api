@@ -1,5 +1,5 @@
 import { IsOptional, IsString, MaxLength } from 'class-validator';
-import { ListMyTasksDto } from './list-my-tasks.dto.js';
+import { ListMyTasksDto } from '../dashboard/dto/list-my-tasks.dto.js';
 
 export class ListArchivedTasksDto extends ListMyTasksDto {
   @IsOptional()

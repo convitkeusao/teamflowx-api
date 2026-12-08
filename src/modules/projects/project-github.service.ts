@@ -2,11 +2,12 @@ import { BadGatewayException, BadRequestException, ForbiddenException, Injectabl
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import { SecretCipher } from '../../common/crypto/secret-cipher.service.js';
+import { isRecord, readUpstreamJson } from '../../common/http/upstream-json.js';
+import { isAccessToken } from '../auth/oauth/oauth-response.js';
 import type { GitHubRepositoryPermission } from './dto/invite-project-member.dto.js';
+import { isInstallation, isRepository } from './project-github-response.js';
 
 type Setup = { userId: string; expiresAt: number; kind: 'state' | 'ticket'; value: string };
-type Installation = { id: number; app_slug: string; suspended_at: string | null; permissions: { pull_requests?: string; administration?: string } };
-type Repository = { id: number; full_name: string; private: boolean; archived: boolean; disabled: boolean; owner?: { type: string } };
 const lifetime = 15 * 60_000;
 
 @Injectable()
@@ -59,13 +60,13 @@ export class ProjectGitHubService {
   async exchange(userId: string, state: string, code: string) {
     const verifier = this.unseal(userId, 'state', state);
     const { clientId, secret, callback } = this.settings();
-    const response = await this.fetchJson<{ access_token?: string }>('https://github.com/login/oauth/access_token', {
+    const response = await this.fetchJson('https://github.com/login/oauth/access_token', {
       method: 'POST',
       headers: { Accept: 'application/json' },
       body: new URLSearchParams({
         client_id: clientId, client_secret: secret, redirect_uri: callback, code, code_verifier: verifier,
       }),
-    });
+    }, isAccessToken);
     if (!response.access_token) throw new BadRequestException('GitHub chưa cấp quyền. Hãy kết nối lại.');
     return { ticket: this.seal(userId, 'ticket', response.access_token) };
   }
@@ -146,23 +147,31 @@ export class ProjectGitHubService {
 
   private async installations(token: string) {
     const { slug } = this.settings();
-    return (await this.list<Installation>('user/installations', 'installations', token))
+    return (await this.list('user/installations', 'installations', token, isInstallation))
       .filter((app) => app.app_slug === slug && !app.suspended_at &&
         ['read', 'write'].includes(app.permissions?.pull_requests ?? ''));
   }
 
   private installationRepositories(token: string, id: number) {
-    return this.list<Repository>(`user/installations/${id}/repositories`, 'repositories', token);
+    return this.list(`user/installations/${id}/repositories`, 'repositories', token, isRepository);
   }
 
-  private async list<T>(path: string, key: string, token: string) {
-    const results: T[] = [];
+  private async list<Key extends string, Item>(
+    path: string,
+    key: Key,
+    token: string,
+    isItem: (value: unknown) => value is Item,
+  ): Promise<Item[]> {
+    const isPage = (value: unknown): value is Record<Key, Item[]> => {
+      const items = isRecord(value) ? value[key] : undefined;
+      return Array.isArray(items) && items.every(isItem);
+    };
+    const results: Item[] = [];
     for (let page = 1; ; page += 1) {
-      const data = await this.fetchJson<Record<string, T[]>>(`https://api.github.com/${path}?per_page=100&page=${page}`, {
+      const data = await this.fetchJson(`https://api.github.com/${path}?per_page=100&page=${page}`, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-      });
+      }, isPage);
       const items = data[key];
-      if (!Array.isArray(items)) throw new BadGatewayException('GitHub trả dữ liệu không hợp lệ.');
       results.push(...items);
       if (items.length < 100) return results;
     }
@@ -171,18 +180,22 @@ export class ProjectGitHubService {
   private async request(url: string, options: RequestInit) {
     try {
       return await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(8000) });
-    } catch {
-      throw new BadGatewayException('Không kết nối được GitHub. Hãy thử lại.');
+    } catch (cause) {
+      throw new BadGatewayException('Không kết nối được GitHub. Hãy thử lại.', { cause });
     }
   }
 
-  private async fetchJson<T>(url: string, options: RequestInit): Promise<T> {
+  private async fetchJson<T>(
+    url: string,
+    options: RequestInit,
+    isPayload: (value: unknown) => value is T,
+  ): Promise<T> {
     const response = await this.request(url, options);
     if (response.status === 401) throw new ForbiddenException('Quyền GitHub đã hết hạn. Hãy kết nối lại.');
     if (response.status === 403 || response.status === 404) {
       throw new ForbiddenException('GitHub chưa cấp quyền truy cập. Hãy kiểm tra cài đặt của kho mã.');
     }
     if (!response.ok) throw new BadGatewayException('GitHub tạm thời không phản hồi yêu cầu.');
-    return response.json().catch(() => { throw new BadGatewayException('GitHub trả dữ liệu không hợp lệ.'); }) as Promise<T>;
+    return readUpstreamJson(response, isPayload, 'GitHub trả dữ liệu không hợp lệ.');
   }
 }

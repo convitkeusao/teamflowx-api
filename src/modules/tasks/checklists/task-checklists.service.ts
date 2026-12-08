@@ -1,14 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { ActivityAction, type Prisma } from '../../generated/prisma/client.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
-import { BoardsService } from '../boards/boards.service.js';
-import { withActivityTransaction } from '../activity/activity-transaction.js';
-import { RealtimeService } from '../realtime/realtime.service.js';
-import { REALTIME_EVENTS } from '../realtime/realtime.constants.js';
-import { getTaskBoardId, getTaskContext, rejectArchivedWrite } from '../cards/task-access.js';
-import type { CreateChecklistItemDto } from '../cards/dto/create-checklist-item.dto.js';
-import type { ReorderChecklistItemsDto } from '../cards/dto/reorder-checklist-items.dto.js';
-import type { UpdateChecklistItemDto } from '../cards/dto/update-checklist-item.dto.js';
+import { ActivityAction, type Prisma } from '../../../generated/prisma/client.js';
+import { PrismaService } from '../../../prisma/prisma.service.js';
+import { BoardsService } from '../../boards/boards.service.js';
+import { withActivityTransaction } from '../../activity/activity-transaction.js';
+import { RealtimeService } from '../../realtime/realtime.service.js';
+import { REALTIME_EVENTS } from '../../realtime/realtime.constants.js';
+import { getTaskBoardId, getTaskContext, rejectArchivedWrite } from '../task-access.js';
+import type { CreateChecklistItemDto } from './dto/create-checklist-item.dto.js';
+import type { ReorderChecklistItemsDto } from './dto/reorder-checklist-items.dto.js';
+import type { UpdateChecklistItemDto } from './dto/update-checklist-item.dto.js';
 
 const checklistItemSelect = {
   id: true,

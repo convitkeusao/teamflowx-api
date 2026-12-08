@@ -7,7 +7,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ListActivitiesDto } from './dto/list-activities.dto.js';
-import { getTaskBoardId } from '../cards/task-access.js';
+import { getTaskBoardId } from '../tasks/task-access.js';
 import { pageResponse, pageWindow } from '../../common/http/pagination.js';
 
 const activitySelect = {

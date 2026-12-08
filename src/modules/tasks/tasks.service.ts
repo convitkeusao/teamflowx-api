@@ -11,30 +11,31 @@ import {
   TaskPriority,
 } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { isPrismaError } from '../../prisma/prisma-error.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { withActivityTransaction } from '../activity/activity-transaction.js';
 import { pageResponse, pageWindow } from '../../common/http/pagination.js';
 import { measurePerformance } from '../../common/http/request-performance.js';
 import type { BoardWriteAccess } from '../../common/guards/project-roles.guard.js';
-import { TaskCommentsService } from '../comments/task-comments.service.js';
-import { TaskChecklistsService } from '../checklists/task-checklists.service.js';
-import { TaskDashboardService } from '../dashboard/task-dashboard.service.js';
+import { TaskCommentsService } from './comments/task-comments.service.js';
+import { TaskChecklistsService } from './checklists/task-checklists.service.js';
+import { TaskDashboardService } from './dashboard/task-dashboard.service.js';
 import { taskSelect, toTaskResponse, type TaskWithLabels } from './task-record.js';
 import { getTaskContext, rejectArchivedWrite } from './task-access.js';
 import { insertCardAtPosition } from './card-position.util.js';
 import { lockTaskOrder, writeTaskPositions, type TaskPositionChange } from './task-order.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { MoveTaskDto } from './dto/move-task.dto.js';
-import { CreateChecklistItemDto } from './dto/create-checklist-item.dto.js';
-import { ReorderChecklistItemsDto } from './dto/reorder-checklist-items.dto.js';
+import { CreateChecklistItemDto } from './checklists/dto/create-checklist-item.dto.js';
+import { ReorderChecklistItemsDto } from './checklists/dto/reorder-checklist-items.dto.js';
 import { SetTaskLabelsDto } from './dto/set-task-labels.dto.js';
-import { UpdateChecklistItemDto } from './dto/update-checklist-item.dto.js';
+import { UpdateChecklistItemDto } from './checklists/dto/update-checklist-item.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
-import { CreateTaskCommentDto } from './dto/create-task-comment.dto.js';
-import { ListTaskCommentsDto } from './dto/list-task-comments.dto.js';
-import { UpdateTaskCommentDto } from './dto/update-task-comment.dto.js';
+import { CreateTaskCommentDto } from './comments/dto/create-task-comment.dto.js';
+import { ListTaskCommentsDto } from './comments/dto/list-task-comments.dto.js';
+import { UpdateTaskCommentDto } from './comments/dto/update-task-comment.dto.js';
 import { ListBoardTasksDto } from './dto/list-board-tasks.dto.js';
-import { ListMyTasksDto } from './dto/list-my-tasks.dto.js';
+import { ListMyTasksDto } from './dashboard/dto/list-my-tasks.dto.js';
 import { ListArchivedTasksDto } from './dto/list-archived-tasks.dto.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
 import type { RealtimeActor } from '../realtime/realtime.types.js';
@@ -116,7 +117,7 @@ export class TasksService {
       });
       return { taskResponse: toTaskResponse({ ...task, labels: [] }), created: true };
     }).catch(async (error: unknown) => {
-      if (!dto.clientRequestId || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+      if (!dto.clientRequestId || !isPrismaError(error, 'P2002')) {
         throw error;
       }
       const existing = await this.prisma.task.findFirst({

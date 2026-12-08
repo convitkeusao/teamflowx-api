@@ -75,21 +75,29 @@ test('gateway accepts WebSocket cookie auth and authorized room join while rejec
     headers: { origin: frontend, cookie: `${ACCESS_COOKIE_NAME}=test-access` },
   });
   try {
-    const [allowed, denied] = await new Promise<[string, string]>((resolve, reject) => {
+    const [allowed, denied, invalidAck, invalidEvent] = await new Promise<string[]>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Room join timed out')), 3_000);
-      let accepted: string | undefined;
+      const received: string[] = [];
       socket.addEventListener('message', ({ data }: MessageEvent<string>) => {
         if (data.startsWith('0')) socket.send('40');
         if (data.startsWith('40')) {
           socket.send(`421["board:join",${JSON.stringify({ boardId })}]`);
         }
         if (data.startsWith('431')) {
-          accepted = data;
+          received.push(data);
           socket.send(`422["board:join",${JSON.stringify({ boardId: privateBoardId })}]`);
         }
-        if (data.startsWith('432') && accepted) {
+        if (data.startsWith('432')) {
+          received.push(data);
+          socket.send('423["board:join",{"boardId":"invalid"}]');
+        }
+        if (data.startsWith('433')) {
+          received.push(data);
+          socket.send('42["board:leave",{"boardId":"invalid"}]');
+        }
+        if (data.startsWith('42["exception",')) {
           clearTimeout(timer);
-          resolve([accepted, data]);
+          resolve([...received, data]);
         } else if (data.startsWith('44')) {
           clearTimeout(timer);
           reject(new Error('Socket authentication rejected'));
@@ -98,6 +106,8 @@ test('gateway accepts WebSocket cookie auth and authorized room join while rejec
     });
     assert.deepEqual(JSON.parse(allowed.slice(3)), [{ success: true, boardId }]);
     assert.equal(JSON.parse(denied.slice(3))[0].success, false);
+    assert.deepEqual(JSON.parse(invalidAck.slice(3)), [{ success: false, message: 'Board ID không hợp lệ.' }]);
+    assert.deepEqual(JSON.parse(invalidEvent.slice(2)), ['exception', { status: 'error', message: 'Board ID không hợp lệ.' }]);
   } finally {
     socket.close();
     await once(socket, 'close', { signal: AbortSignal.timeout(3_000) });

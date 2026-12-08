@@ -29,7 +29,12 @@ export function pageWindow(page = 1, limit = 20) {
 
 type PageWindow = ReturnType<typeof pageWindow>;
 
-export function pageResponse<T>(items: T[], window: PageWindow, total: number) {
+export interface PaginatedResponse<T> {
+  items: T[];
+  meta: { page: number; limit: number; total: number; totalPages: number };
+}
+
+export function pageResponse<T>(items: T[], window: PageWindow, total: number): PaginatedResponse<T> {
   const { page, limit } = window;
   return { items, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
 }
@@ -38,7 +43,7 @@ export async function readPage<T>(
   window: PageWindow,
   load: () => Promise<T[]>,
   count: () => Promise<number>,
-) {
+): Promise<PaginatedResponse<T>> {
   const items = await load();
   const isKnownLastPage = items.length < window.limit && (window.page === 1 || items.length > 0);
   const total = isKnownLastPage ? window.skip + items.length : await count();

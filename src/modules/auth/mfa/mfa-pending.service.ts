@@ -37,28 +37,22 @@ export class MfaPendingService {
   }
 
   async verify(token: string | undefined): Promise<MfaChallenge> {
-    if (!token) throw new UnauthorizedException('Phiên xác thực đã hết hạn.');
-    try {
-      const p = await this.jwt.verifyAsync<{
-        sub: string;
-        typ: string;
-        jti: string;
-        exp: number;
-      }>(token, {
-        secret: this.config.getOrThrow('JWT_MFA_SECRET'),
-      });
-      if (
-        p.typ !== 'mfa_pending' ||
-        !p.sub ||
-        !p.jti ||
-        !Number.isFinite(p.exp)
-      ) {
-        throw new Error('Invalid MFA challenge');
-      }
-      return { userId: p.sub, id: p.jti, expiresAt: p.exp * 1000 };
-    } catch {
-      throw new UnauthorizedException('Phiên xác thực đã hết hạn.');
+    const message = 'Phiên xác thực đã hết hạn.';
+    if (!token) throw new UnauthorizedException(message);
+    const secret = this.config.getOrThrow<string>('JWT_MFA_SECRET');
+    const payload = await this.jwt.verifyAsync<Record<string, unknown>>(token, { secret }).catch((cause: unknown) => {
+      throw new UnauthorizedException(message, { cause });
+    });
+    const { typ, sub, jti, exp } = payload;
+    if (
+      typ !== 'mfa_pending' ||
+      typeof sub !== 'string' || !sub ||
+      typeof jti !== 'string' || !jti ||
+      typeof exp !== 'number' || !Number.isFinite(exp)
+    ) {
+      throw new UnauthorizedException(message);
     }
+    return { userId: sub, id: jti, expiresAt: exp * 1000 };
   }
 
   setCookie(res: Response, token: string) {

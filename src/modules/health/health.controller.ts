@@ -24,8 +24,8 @@ export class HealthController {
   async ready() {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
-    } catch {
-      throw new ServiceUnavailableException('Database unavailable');
+    } catch (cause) {
+      throw new ServiceUnavailableException('Database unavailable', { cause });
     }
 
     return { status: 'ok' };

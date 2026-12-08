@@ -8,6 +8,7 @@ import {
 import { ActivityAction, Prisma } from '../../generated/prisma/client.js';
 import { BoardsService } from '../boards/boards.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { isPrismaError } from '../../prisma/prisma-error.js';
 import { withActivityTransaction } from '../activity/activity-transaction.js';
 import { CreateBoardLabelDto } from './dto/create-board-label.dto.js';
 import { UpdateBoardLabelDto } from './dto/update-board-label.dto.js';
@@ -63,7 +64,7 @@ export class LabelsService {
       );
       return label;
     } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
+      if (isPrismaError(error, 'P2002')) {
         throw new ConflictException('Tên label đã được sử dụng trong board.');
       }
 
@@ -157,7 +158,7 @@ export class LabelsService {
       }
       return updated;
     } catch (error) {
-      if (this.isUniqueConstraintError(error)) {
+      if (isPrismaError(error, 'P2002')) {
         throw new ConflictException('Tên label đã được sử dụng trong board.');
       }
 
@@ -203,12 +204,5 @@ export class LabelsService {
       throw new NotFoundException('Không tìm thấy label.');
     }
     return label;
-  }
-
-  private isUniqueConstraintError(error: unknown) {
-    return (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === 'P2002'
-    );
   }
 }

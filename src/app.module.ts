@@ -1,8 +1,6 @@
-import { Module, ValidationPipe } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
-import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
-import { ServerTimingInterceptor } from './common/interceptors/server-timing.interceptor.js';
+import { HttpApiModule } from './common/http/http-api.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { UsersModule } from './modules/users/users.module.js';
@@ -13,7 +11,7 @@ import { AppService } from './app.service.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
 import { BoardsModule } from './modules/boards/boards.module.js';
 import { ColumnsModule } from './modules/columns/columns.module.js';
-import { TasksModule } from './modules/cards/tasks.module.js';
+import { TasksModule } from './modules/tasks/tasks.module.js';
 import { LabelsModule } from './modules/labels/labels.module.js';
 import { ActivitiesModule } from './modules/activity/activities.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
@@ -28,6 +26,7 @@ import { HealthModule } from './modules/health/health.module.js';
 
     ScheduleModule.forRoot(),
 
+    HttpApiModule,
     PrismaModule,
     HealthModule,
     AuthModule,
@@ -42,20 +41,6 @@ import { HealthModule } from './modules/health/health.module.js';
     JobsModule,
   ],
   controllers: [AppController],
-  providers: [
-    AppService,
-    { provide: APP_FILTER, useClass: HttpExceptionFilter },
-    { provide: APP_INTERCEPTOR, useClass: ServerTimingInterceptor },
-    {
-      provide: APP_PIPE,
-      useFactory: () =>
-        new ValidationPipe({
-          whitelist: true,
-          transform: true,
-          forbidNonWhitelisted: true,
-          transformOptions: { enableImplicitConversion: false },
-        }),
-    },
-  ],
+  providers: [AppService],
 })
 export class AppModule {}

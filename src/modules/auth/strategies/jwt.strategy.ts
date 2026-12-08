@@ -76,21 +76,15 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   async validateAccessToken(
     token: string,
   ): Promise<AuthenticatedUser & { expiresAt: number }> {
-    try {
-      const payload =
-        await this.jwtService.verifyAsync<AccessTokenPayload>(token);
-      if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
-        throw new UnauthorizedException();
-      }
-      return {
-        ...(await this.validate(payload)),
-        expiresAt: payload.exp * 1000,
-      };
-    } catch (error) {
-      if (error instanceof UnauthorizedException) {
-        throw error;
-      }
-      throw new UnauthorizedException('Phiên đăng nhập không hợp lệ.');
+    const payload = await this.jwtService.verifyAsync<AccessTokenPayload>(token).catch((cause: unknown) => {
+      throw new UnauthorizedException('Phiên đăng nhập không hợp lệ.', { cause });
+    });
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
+      throw new UnauthorizedException();
     }
+    return {
+      ...(await this.validate(payload)),
+      expiresAt: payload.exp * 1000,
+    };
   }
 }

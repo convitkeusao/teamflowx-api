@@ -1,7 +1,8 @@
 import { OTP_REQUEST_RESPONSE } from './email-otp.constants.js';
 import { createHmac, randomInt, randomUUID } from 'node:crypto';
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ThrottlerException } from '@nestjs/throttler';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { SecretCipher } from '../../../common/crypto/secret-cipher.service.js';
 
@@ -54,9 +55,8 @@ export class EmailOtpIssuerService {
 
   async requestAuthOtp(email: string, ip: string) {
     if (!(await this.issueOtp(email, ip))) {
-      throw new HttpException(
+      throw new ThrottlerException(
         'Đã gửi quá nhiều yêu cầu OTP. Vui lòng chờ trước khi thử lại.',
-        HttpStatus.TOO_MANY_REQUESTS,
       );
     }
     return {

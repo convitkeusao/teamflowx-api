@@ -1,21 +1,19 @@
 import { ACCESS_COOKIE_NAME } from '../auth/auth.constants.js';
 import {
-  Ack,
   ConnectedSocket,
   MessageBody,
   OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
+  WsException,
 } from '@nestjs/websockets';
 import {
   Logger,
   OnApplicationShutdown,
   UnauthorizedException,
-  ForbiddenException,
-  NotFoundException,
-  BadRequestException,
   Injectable,
+  UseFilters,
 } from '@nestjs/common';
 import type { Namespace, Socket } from 'socket.io';
 import { Interval } from '@nestjs/schedule';
@@ -23,12 +21,11 @@ import { JwtStrategy } from '../auth/strategies/jwt.strategy.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { boardRoomName, REALTIME_EVENTS } from './realtime.constants.js';
 import { RealtimeService } from './realtime.service.js';
-import type { RealtimeSocketData } from './realtime.types.js';
+import type { BoardReply, RealtimeSocketData } from './realtime.types.js';
+import { RealtimeExceptionFilter } from './realtime-exception.filter.js';
 import { shouldSamplePerformance } from '../../common/http/request-performance.js';
 
-interface BoardPayload {
-  boardId: string;
-}
+const AUTHENTICATION_REQUIRED = 'Realtime authentication required.';
 
 function isAllowedRealtimeOrigin(
   origin: string | undefined,
@@ -47,13 +44,8 @@ function isAllowedRealtimeOrigin(
   callback(null, process.env.NODE_ENV !== 'production');
 }
 
-type BoardAcknowledgement = (response: {
-  success: boolean;
-  boardId?: string;
-  message?: string;
-}) => void;
-
 @Injectable()
+@UseFilters(RealtimeExceptionFilter)
 @WebSocketGateway({
   namespace: '/',
   path: '/socket.io',
@@ -99,7 +91,13 @@ export class RealtimeGateway
       };
       void this.authenticate(client).then(
         () => { report(true); next(); },
-        () => { report(false); next(new Error('Realtime authentication required.')); },
+        (error: unknown) => {
+          report(false);
+          if (!(error instanceof UnauthorizedException)) {
+            this.logger.error('Realtime authentication failed', error instanceof Error ? error.stack : undefined);
+          }
+          next(new WsException(AUTHENTICATION_REQUIRED));
+        },
       );
     });
     server.on('connection', (client) => {
@@ -115,7 +113,7 @@ export class RealtimeGateway
   private async authenticate(client: Socket): Promise<void> {
     const token = this.getAccessToken(client);
     if (!token) {
-      throw new UnauthorizedException('Realtime authentication required.');
+      throw new UnauthorizedException(AUTHENTICATION_REQUIRED);
     }
     const user = await this.jwtStrategy.validateAccessToken(token);
     client.data = {
@@ -129,64 +127,46 @@ export class RealtimeGateway
   @SubscribeMessage(REALTIME_EVENTS.BOARD_JOIN)
   async joinBoard(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: BoardPayload,
-    @Ack() ack?: BoardAcknowledgement,
-  ): Promise<void> {
+    @MessageBody() payload: unknown,
+  ): Promise<BoardReply> {
+    const data = this.getSocketData(client);
+    const boardId = this.validateBoardPayload(payload);
+    const pending = this.pendingJoins.get(client) ?? new Map<string, symbol>();
+    this.pendingJoins.set(client, pending);
+    const request = Symbol();
+    pending.set(boardId, request);
     try {
-      const data = this.getSocketData(client);
-      const boardId = this.validateBoardPayload(payload);
-      const pending = this.pendingJoins.get(client) ?? new Map<string, symbol>();
-      this.pendingJoins.set(client, pending);
-      const request = Symbol();
-      pending.set(boardId, request);
-      try {
-        const [active, board] = await Promise.all([
-          this.realtimeService.activeSessionIds([data.sessionId]),
-          this.prisma.board.findUnique({ where: { id: boardId }, select: { groupId: true } }),
-        ]);
-        if (!active.has(data.sessionId)) {
-          client.disconnect(true);
-          throw new UnauthorizedException('Realtime session is no longer active.');
-        }
-        if (!board) throw new NotFoundException('Không tìm thấy board.');
-        await this.requireBoardAccess(data.userId, board.groupId);
-        if (!client.connected || pending.get(boardId) !== request) {
-          ack?.({ success: false });
-          return;
-        }
-        await client.join(boardRoomName(boardId));
-        data.boardIds.add(boardId);
-        ack?.({ success: true, boardId });
-      } finally {
-        if (pending.get(boardId) === request) pending.delete(boardId);
+      const [active, board] = await Promise.all([
+        this.realtimeService.activeSessionIds([data.sessionId]),
+        this.prisma.board.findUnique({ where: { id: boardId }, select: { groupId: true } }),
+      ]);
+      if (!active.has(data.sessionId)) {
+        client.disconnect(true);
+        throw new WsException('Realtime session is no longer active.');
       }
-    } catch (error) {
-      ack?.({
-        success: false,
-        message: this.toPublicErrorMessage(error),
-      });
+      if (!board) throw new WsException('Không tìm thấy board.');
+      await this.requireBoardAccess(data.userId, board.groupId);
+      if (!client.connected || pending.get(boardId) !== request) return { success: false };
+
+      await client.join(boardRoomName(boardId));
+      data.boardIds.add(boardId);
+      return { success: true, boardId };
+    } finally {
+      if (pending.get(boardId) === request) pending.delete(boardId);
     }
   }
 
   @SubscribeMessage(REALTIME_EVENTS.BOARD_LEAVE)
   async leaveBoard(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: BoardPayload,
-    @Ack() ack?: BoardAcknowledgement,
-  ): Promise<void> {
-    try {
-      const data = this.getSocketData(client);
-      const boardId = this.validateBoardPayload(payload);
-      this.pendingJoins.get(client)?.delete(boardId);
-      await client.leave(boardRoomName(boardId));
-      data.boardIds.delete(boardId);
-      ack?.({ success: true, boardId });
-    } catch (error) {
-      ack?.({
-        success: false,
-        message: this.toPublicErrorMessage(error),
-      });
-    }
+    @MessageBody() payload: unknown,
+  ): Promise<BoardReply> {
+    const data = this.getSocketData(client);
+    const boardId = this.validateBoardPayload(payload);
+    this.pendingJoins.get(client)?.delete(boardId);
+    await client.leave(boardRoomName(boardId));
+    data.boardIds.delete(boardId);
+    return { success: true, boardId };
   }
 
   onApplicationShutdown(): void {
@@ -213,20 +193,22 @@ export class RealtimeGateway
       data.expiresAt <= Date.now() ||
       !(data.boardIds instanceof Set)
     ) {
-      throw new UnauthorizedException('Realtime authentication required.');
+      throw new WsException(AUTHENTICATION_REQUIRED);
     }
     return data as RealtimeSocketData;
   }
 
-  private validateBoardPayload(payload: BoardPayload): string {
+  private validateBoardPayload(payload: unknown): string {
     if (
-      !payload ||
+      typeof payload !== 'object' ||
+      payload === null ||
+      !('boardId' in payload) ||
       typeof payload.boardId !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
         payload.boardId,
       )
     ) {
-      throw new BadRequestException('Board ID không hợp lệ.');
+      throw new WsException('Board ID không hợp lệ.');
     }
     return payload.boardId.toLowerCase();
   }
@@ -245,7 +227,7 @@ export class RealtimeGateway
       select: { id: true },
     });
     if (!membership) {
-      throw new ForbiddenException(
+      throw new WsException(
         'Bạn không phải thành viên của project chứa board.',
       );
     }
@@ -281,32 +263,5 @@ export class RealtimeGateway
         return result;
       }, {});
     return cookies[ACCESS_COOKIE_NAME] ?? null;
-  }
-
-  private toPublicErrorMessage(error: unknown): string {
-    if (
-      error instanceof BadRequestException ||
-      error instanceof UnauthorizedException ||
-      error instanceof ForbiddenException ||
-      error instanceof NotFoundException
-    ) {
-      const response = error.getResponse();
-      if (typeof response === 'string') {
-        return response;
-      }
-      if (
-        typeof response === 'object' &&
-        response !== null &&
-        'message' in response
-      ) {
-        const message = response.message;
-        return typeof message === 'string'
-          ? message
-          : Array.isArray(message)
-            ? message.join(', ')
-            : 'Realtime request failed.';
-      }
-    }
-    return 'Realtime request failed.';
   }
 }
