@@ -26,6 +26,7 @@ import type { GitHubRepositoryPermission } from './dto/invite-project-member.dto
 
 const GROUP_INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const INVITATION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const INVITATION_OUTBOX_PREFIX = 'invitation-';
 const INVALID_INVITATION_MESSAGE =
   'Lời mời không hợp lệ, đã hết hạn hoặc đã được sử dụng.';
 
@@ -338,32 +339,52 @@ export class ProjectsService {
 
   async listInvitations(userId: string, groupId: string) {
     await this.projectMembers.requireRole(userId, groupId, [GroupRole.OWNER]);
+    const now = new Date();
 
-    return this.prisma.groupInvitation.findMany({
-      where: {
-        groupId,
-        revokedAt: null,
-        OR: [
-          { acceptedAt: null, expiresAt: { gt: new Date() } },
-          { acceptedAt: { not: null }, githubUsername: { not: null } },
-        ],
-      },
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        email: true,
-        createdAt: true,
-        expiresAt: true,
-        acceptedAt: true,
-        githubUsername: true,
-        githubPermission: true,
-        githubStatus: true,
-        githubError: true,
-        invitedBy: {
-          select: { id: true, fullName: true },
+    return this.prisma.$transaction(async (tx) => {
+      const invitations = await tx.groupInvitation.findMany({
+        where: { groupId },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          email: true,
+          tokenHash: true,
+          createdAt: true,
+          expiresAt: true,
+          acceptedAt: true,
+          revokedAt: true,
+          githubUsername: true,
+          githubPermission: true,
+          githubStatus: true,
+          githubError: true,
+          invitedBy: {
+            select: { id: true, fullName: true },
+          },
         },
-      },
-    });
+      });
+      if (invitations.length === 0) return [];
+
+      const deliveries = await tx.mailOutbox.findMany({
+        where: {
+          id: { in: invitations.map(({ tokenHash }) => INVITATION_OUTBOX_PREFIX + tokenHash) },
+        },
+        select: { id: true, outcome: true },
+      });
+      const deliveryById = new Map(deliveries.map(({ id, outcome }) => [id, outcome ?? 'queued']));
+
+      return invitations.map(({ tokenHash, ...invitation }) => {
+        let status: 'pending' | 'accepted' | 'revoked' | 'expired' = 'pending';
+        if (invitation.acceptedAt) status = 'accepted';
+        else if (invitation.revokedAt) status = 'revoked';
+        else if (invitation.expiresAt <= now) status = 'expired';
+
+        return {
+          ...invitation,
+          status,
+          deliveryStatus: deliveryById.get(INVITATION_OUTBOX_PREFIX + tokenHash) ?? null,
+        };
+      });
+    }, { isolationLevel: 'RepeatableRead' });
   }
 
   async createInvitation(userId: string, groupId: string, email: string, githubUsername?: string, githubPermission?: GitHubRepositoryPermission) {
@@ -466,7 +487,7 @@ export class ProjectsService {
         }
         await tx.mailOutbox.create({
           data: {
-            id: 'invitation-' + tokenHash,
+            id: INVITATION_OUTBOX_PREFIX + tokenHash,
             kind: 'invitation',
             reference: id,
             context: tokenHash,
